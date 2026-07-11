@@ -1,0 +1,9 @@
+{
+  "name": "example-node-yarn",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Running dev with yarn...'",
+    "build": "echo 'Building with yarn...'",
+    "test": "echo 'Testing with yarn...'"
+  }
+}

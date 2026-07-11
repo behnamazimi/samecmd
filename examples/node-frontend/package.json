@@ -1,0 +1,20 @@
+{
+  "name": "example-frontend",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Starting Vite dev server...'",
+    "build": "echo 'Building for production...'",
+    "test": "echo 'Running tests...'",
+    "lint": "echo 'Running ESLint...'",
+    "fmt": "echo 'Formatting with Prettier...'",
+    "format": "echo 'Formatting with Prettier (format alias)...'",
+    "prettier": "echo 'Running Prettier directly...'",
+    "typecheck": "echo 'Type checking with tsc...'",
+    "start": "echo 'Starting production server...'",
+    "storybook": "echo 'Starting Storybook dev server on port 6006...'",
+    "storybook-build": "echo 'Building Storybook static files...'",
+    "analyze": "echo 'Analyzing bundle size...'",
+    "depcheck": "echo 'Checking for unused dependencies...'",
+    "knip": "echo 'Finding unused files and exports...'"
+  }
+}

@@ -1,0 +1,7 @@
+commands:
+  dev: echo "Starting development server with args:" "$@"
+  build: npm run build
+
+  migrate:
+    cmd: "echo 'Running migrations...'"
+    description: "Run database migrations"

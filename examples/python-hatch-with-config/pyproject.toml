@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "example-hatch"
+version = "0.1.0"
+description = "Example Hatch project"
+requires-python = ">=3.11"
+
+[tool.hatch.envs.default.scripts]
+dev = "python -m example_hatch"
+test = "pytest"
+lint = "ruff check ."
+fmt = "ruff format ."
+typecheck = "mypy ."

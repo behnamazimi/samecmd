@@ -1,0 +1,10 @@
+version: "3.8"
+
+services:
+  app:
+    image: alpine:latest
+    command: echo "Docker project running via samecmd"
+
+  test:
+    image: alpine:latest
+    command: echo "Running tests via samecmd"

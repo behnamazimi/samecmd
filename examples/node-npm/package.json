@@ -1,0 +1,11 @@
+{
+  "name": "example-node-npm",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Running dev with npm...'",
+    "build": "echo 'Building with npm...'",
+    "test": "echo 'Testing with npm...'",
+    "lint:format": "echo 'Formatting with Prettier...'",
+    "check-types": "echo 'Type checking with tsc...'"
+  }
+}

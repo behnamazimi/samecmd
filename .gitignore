@@ -1,0 +1,10 @@
+node_modules/
+bin/
+*.log
+.DS_Store
+.env
+.env.local
+bun.lockb
+.cursor
+.claude
+.gradle

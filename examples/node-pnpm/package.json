@@ -1,0 +1,9 @@
+{
+  "name": "example-node-pnpm",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Running dev with pnpm...'",
+    "build": "echo 'Building with pnpm...'",
+    "test": "echo 'Testing with pnpm...'"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "example-multi-stack",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'This should NOT run - Makefile has priority'",
+    "build": "echo 'Building with npm...'"
+  }
+}

@@ -1,0 +1,7 @@
+commands:
+  dev: "hatch run dev"
+  build: "hatch build"
+  test: "hatch test"
+  lint: "hatch run lint"
+  fmt: "hatch run fmt"
+  typecheck: "hatch run typecheck"

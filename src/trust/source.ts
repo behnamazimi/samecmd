@@ -1,0 +1,157 @@
+import { getTrustState, trustConfig, type TrustState } from "../config/trust";
+import { DANGEROUS_BUILTINS } from "../constants";
+import { formatWarning, err, log } from "../cli-ui";
+
+export interface TrustSourceEntry {
+  name: string;
+  cmd: string;
+  /** Raw script/target body, shown in script-origin prompts instead of the built `cmd`. */
+  body?: string;
+}
+
+export interface TrustSourceSpec {
+  origin: "config" | "script";
+  /** Display label — "samecmd.yml", "package.json", or "makefile". */
+  label: string;
+  path: string;
+  content: string;
+  namePattern: RegExp;
+  /** Candidate entries, already normalized by the caller (YAML/script parsing stays origin-specific). */
+  entries: TrustSourceEntry[];
+}
+
+export interface EvaluatedTrustSource extends Omit<TrustSourceSpec, "entries" | "namePattern"> {
+  trust: TrustState;
+  /** Entries that passed the builtin/name checks. */
+  accepted: TrustSourceEntry[];
+  /** Entries rejected by the builtin/name checks, with a ready-to-display warning. */
+  skipped: Array<{ name: string; warning: string }>;
+}
+
+/** Both of a project's trust sources (config, scripts), with the nulls filtered out. */
+export function activeTrustSources(context: {
+  configSource: EvaluatedTrustSource | null;
+  scriptsSource: EvaluatedTrustSource | null;
+}): EvaluatedTrustSource[] {
+  return [context.configSource, context.scriptsSource].filter(
+    (s): s is EvaluatedTrustSource => s !== null,
+  );
+}
+
+function builtinWarning(origin: TrustSourceSpec["origin"], name: string): string {
+  return origin === "config"
+    ? formatWarning(
+        `'${name}' in samecmd.yml shadows a shell builtin and was skipped.`,
+        `Rename it to something like '${name}-project' instead.`,
+      )
+    : formatWarning(
+        `script '${name}' shadows a shell builtin and was skipped.`,
+        "It will never be listed or runnable as a bare command.",
+      );
+}
+
+function invalidNameWarning(origin: TrustSourceSpec["origin"], name: string): string {
+  return origin === "config"
+    ? formatWarning(
+        `command name '${name}' contains invalid characters and was skipped.`,
+        "Use only letters, numbers, hyphens, and underscores.",
+      )
+    : formatWarning(
+        `script '${name}' contains unsupported characters and was skipped.`,
+        "Use only letters, numbers, hyphens, underscores, ':' or '/'.",
+      );
+}
+
+/**
+ * Computes trust state and partitions candidate entries into accepted/skipped
+ * (dangerous builtin, invalid name) — the gating logic shared by the
+ * samecmd.yml and project-script trust sources.
+ */
+export async function evaluateTrustSource(spec: TrustSourceSpec): Promise<EvaluatedTrustSource> {
+  const trust = await getTrustState(spec.path, spec.content);
+  const accepted: TrustSourceEntry[] = [];
+  const skipped: Array<{ name: string; warning: string }> = [];
+
+  for (const entry of spec.entries) {
+    if (DANGEROUS_BUILTINS.has(entry.name)) {
+      skipped.push({ name: entry.name, warning: builtinWarning(spec.origin, entry.name) });
+      continue;
+    }
+    if (!spec.namePattern.test(entry.name)) {
+      skipped.push({ name: entry.name, warning: invalidNameWarning(spec.origin, entry.name) });
+      continue;
+    }
+    accepted.push(entry);
+  }
+
+  return {
+    origin: spec.origin,
+    label: spec.label,
+    path: spec.path,
+    content: spec.content,
+    trust,
+    accepted,
+    skipped,
+  };
+}
+
+function subjectPhrase(origin: TrustSourceSpec["origin"]): string {
+  return origin === "config" ? "this project" : "this project's custom scripts";
+}
+
+function trustStateReason(trust: TrustState): string {
+  switch (trust) {
+    case "changed":
+      return "changed since you trusted it";
+    case "blocked":
+      return "was explicitly distrusted";
+    default:
+      return "is not trusted yet";
+  }
+}
+
+/**
+ * Prompts for approval (unless already trusted) before a command from this
+ * source runs, then persists trust on approval. Returns true if execution may
+ * proceed. Runs on every command until the user trusts, even after
+ * `samecmd distrust` — distrust records a reviewed "no", it doesn't suppress
+ * the prompt permanently.
+ */
+export async function promptTrustAndPersist(
+  source: EvaluatedTrustSource,
+  opts: { commandName: string; commandLine: string },
+): Promise<boolean> {
+  if (source.trust === "trusted") return true;
+
+  const subject = subjectPhrase(source.origin);
+
+  log.line();
+  log.line(
+    err.yellow(
+      `This project's ${source.origin === "config" ? "samecmd.yml" : "custom scripts"} ${trustStateReason(source.trust)}.`,
+    ),
+  );
+  log.line();
+  log.line(`  ${err.cyan(opts.commandName)}  →  ${opts.commandLine}`);
+
+  const alsoEnables = source.accepted.filter((e) => e.name !== opts.commandName);
+  if (alsoEnables.length > 0) {
+    const list =
+      source.origin === "config"
+        ? alsoEnables.map((e) => e.name).join(", ")
+        : alsoEnables.map((e) => `${e.name} (${e.body ?? e.cmd})`).join(", ");
+    log.line(err.dim(`  trusting also enables: ${list}`));
+  }
+  log.line(err.dim(`  ${source.path}`));
+  log.line();
+
+  const approved = confirm(`Trust ${subject} and run '${opts.commandName}'?`);
+  if (!approved) {
+    log.note("Cancelled. Run 'samecmd trust' when ready, or 'samecmd distrust' to stop asking.");
+    return false;
+  }
+
+  await trustConfig(source.path, source.content);
+  log.line(err.green(`✓ Trusted ${subject}.`));
+  return true;
+}

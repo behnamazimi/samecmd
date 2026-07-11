@@ -1,0 +1,22 @@
+commands:
+  # Valid custom commands — these are accepted and registered.
+  deploy:
+    cmd: "make deploy"
+    description: "Deploy to production"
+  report:
+    cmd: "make report"
+    description: "Generate project report"
+
+  # These names shadow shell built-ins and will be silently skipped by
+  # samecmd. They appear in `samecmd why` as skipped with a warning, but
+  # are never registered as shell functions (which would hijack the real
+  # built-in and break the shell).
+  eval:
+    cmd: "make eval"
+    description: "Run evals (blocked — shadows shell built-in)"
+  exec:
+    cmd: "make exec"
+    description: "Exec into container (blocked — shadows shell built-in)"
+  source:
+    cmd: "make source"
+    description: "Source environment (blocked — shadows shell built-in)"

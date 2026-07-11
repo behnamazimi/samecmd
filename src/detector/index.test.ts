@@ -1,0 +1,162 @@
+import { describe, test, expect, afterEach } from "bun:test";
+import { detectProject } from "./index";
+import { resolve, join } from "node:path";
+import { realpathSync } from "node:fs";
+import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
+describe("detectProject", () => {
+  test("detects npm project", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/node-npm");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.detectedStack).toBe("node-npm");
+    expect(result.stackName).toBe("Node/npm");
+    expect(result.commands.length).toBeGreaterThan(0);
+  });
+
+  test("detects pnpm project with higher priority", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/node-pnpm");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.detectedStack).toBe("node-pnpm");
+    expect(result.stackName).toBe("Node/pnpm");
+  });
+
+  test("detects makefile project", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/make-project");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.detectedStack).toBe("make");
+    expect(result.stackName).toBe("Make");
+  });
+
+  test("makefile wins priority in multi-stack", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/multi-stack");
+    const result = await detectProject(exampleDir);
+
+    expect(result.detectedStack).toBe("make");
+    expect(result.allIndicators.length).toBeGreaterThan(1);
+  });
+
+  test("detects uv project via uv.lock", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-uv-project");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.allIndicators.some((i) => i.stack === "python-uv")).toBe(true);
+  });
+
+  test("detects poetry project via poetry.lock", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-poetry");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.allIndicators.some((i) => i.stack === "python-poetry")).toBe(true);
+  });
+
+  test("detects pdm project via pdm.lock", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-pdm");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.allIndicators.some((i) => i.stack === "python-pdm")).toBe(true);
+  });
+
+  test("detects hatch project via pyproject.toml when no lockfile present", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-hatch-with-config");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.allIndicators.some((i) => i.stack === "python-hatch")).toBe(true);
+  });
+
+  test("uv common but hatch skipped when pyproject.toml lacks [tool.hatch]", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-uv-project");
+    const result = await detectProject(exampleDir);
+
+    const stacks = result.allIndicators.map((i) => i.stack);
+    expect(stacks).toContain("python-uv");
+    expect(stacks).not.toContain("python-hatch");
+  });
+
+  test("returns null for non-project directory", async () => {
+    const result = await detectProject("/tmp");
+
+    expect(result.projectRoot).toBeNull();
+    expect(result.detectedStack).toBeNull();
+  });
+
+  test("detects bun project via text-format bun.lock", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/node-bun-text-lock");
+    const result = await detectProject(exampleDir);
+
+    expect(result.projectRoot).toBe(exampleDir);
+    expect(result.detectedStack).toBe("node-bun");
+    expect(result.stackName).toBe("Node/bun");
+    expect(result.commands.some((c) => c.name === "migrate")).toBe(true);
+    expect(result.commands.some((c) => c.name === "e2e")).toBe(true);
+  });
+
+  test("go lint resolves based on golangci-lint availability", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/go-project");
+    const result = await detectProject(exampleDir);
+
+    const lintCmd = result.commands.find((c) => c.name === "lint");
+    expect(lintCmd).toBeDefined();
+    if (Bun.which("golangci-lint")) {
+      expect(lintCmd!.cmd).toBe("golangci-lint run");
+    } else {
+      expect(lintCmd!.cmd).toBe("go vet ./...");
+      expect(result.warnings.some((w) => w.includes("golangci-lint"))).toBe(true);
+    }
+  });
+});
+
+describe("git boundary with no stack indicator", () => {
+  let tmpRoot: string;
+
+  afterEach(async () => {
+    await rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  test("resolves projectRoot to the .git root even with no stack indicator present", async () => {
+    tmpRoot = await mkdtemp(join(tmpdir(), "samecmd-gitroot-"));
+    await mkdir(join(tmpRoot, ".git"), { recursive: true });
+    await Bun.write(join(tmpRoot, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const nested = join(tmpRoot, "docs", "nested");
+    await mkdir(nested, { recursive: true });
+
+    const result = await detectProject(nested);
+    expect(result.projectRoot).toBe(realpathSync(tmpRoot));
+    expect(result.detectedStack).toBeNull();
+  });
+});
+
+describe("monorepo workspace upgrade", () => {
+  let tmpRoot: string;
+
+  afterEach(async () => {
+    await rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  test("upgrades node-npm to node-pnpm when pnpm-lock.yaml found in parent", async () => {
+    tmpRoot = await mkdtemp(join(tmpdir(), "samecmd-mono-"));
+    await Bun.write(join(tmpRoot, "pnpm-lock.yaml"), "");
+    const pkgDir = join(tmpRoot, "packages", "api");
+    await mkdir(pkgDir, { recursive: true });
+    await Bun.write(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ scripts: { dev: "node index.js", build: "tsc" } }),
+    );
+
+    const result = await detectProject(pkgDir);
+    expect(result.projectRoot).toBe(realpathSync(pkgDir));
+    expect(result.detectedStack).toBe("node-pnpm");
+    const devCmd = result.commands.find((c) => c.name === "dev");
+    expect(devCmd?.cmd).toBe("pnpm run dev");
+  });
+});

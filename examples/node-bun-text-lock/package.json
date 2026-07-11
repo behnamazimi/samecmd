@@ -1,0 +1,11 @@
+{
+  "name": "example-node-bun-text-lock",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo dev",
+    "build": "echo build",
+    "test": "echo test",
+    "migrate": "echo migrate",
+    "e2e": "echo e2e"
+  }
+}

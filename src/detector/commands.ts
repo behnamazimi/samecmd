@@ -1,0 +1,128 @@
+import {
+  STACK_DEFINITIONS,
+  COMMAND_CATALOG,
+  checkPackageJsonScripts,
+  checkMakefileTargets,
+  sortByPriority,
+  type StackType,
+  type CommandName,
+  type StackDefinition,
+} from "./stacks";
+import { formatNote } from "../cli-ui";
+import type { CommonCommand } from "./types";
+
+export async function resolveCommands(
+  projectRoot: string,
+  primaryStack: StackType,
+  primaryStackDef: StackDefinition,
+  allIndicators: Array<{ indicator: string; stack: StackType }>,
+  warnings: string[],
+): Promise<CommonCommand[]> {
+  const commands: CommonCommand[] = [];
+  const commandNames = COMMAND_CATALOG.map((c) => c.name);
+
+  const availableScripts = primaryStack.startsWith("node-")
+    ? await checkPackageJsonScripts(projectRoot, commandNames)
+    : null;
+
+  const availableTargets =
+    primaryStack === "make" ? await checkMakefileTargets(projectRoot, commandNames) : null;
+
+  for (const cmdName of commandNames) {
+    const baseCmd = primaryStackDef.commands[cmdName];
+    if (!baseCmd) continue;
+
+    if (availableScripts) {
+      const resolved = resolveNodeCommand(cmdName, baseCmd, availableScripts);
+      if (resolved) commands.push(resolved);
+      continue;
+    }
+
+    if (availableTargets) {
+      const resolved = await resolveMakeCommand(
+        cmdName,
+        baseCmd,
+        availableTargets,
+        allIndicators,
+        projectRoot,
+        warnings,
+      );
+      if (resolved) commands.push(resolved);
+      continue;
+    }
+
+    commands.push(resolveStackOverride(primaryStack, cmdName, baseCmd, warnings));
+  }
+
+  return commands;
+}
+
+export function resolveNodeCommand(
+  cmdName: CommandName,
+  baseCmd: string,
+  availableScripts: Map<CommandName, string>,
+): CommonCommand | null {
+  const actualScript = availableScripts.get(cmdName);
+  if (!actualScript) return null;
+  const cmd = actualScript !== cmdName ? baseCmd.replace(/\S+$/, actualScript) : baseCmd;
+  return { name: cmdName, cmd };
+}
+
+export async function resolveMakeCommand(
+  cmdName: CommandName,
+  baseCmd: string,
+  availableTargets: Set<CommandName>,
+  allIndicators: Array<{ indicator: string; stack: StackType }>,
+  projectRoot: string,
+  warnings: string[],
+): Promise<CommonCommand | null> {
+  if (availableTargets.has(cmdName)) {
+    return { name: cmdName, cmd: baseCmd };
+  }
+  const fallback = await findFallbackCommand(cmdName, allIndicators, projectRoot);
+  if (fallback) {
+    warnings.push(
+      formatNote(`Makefile found but has no '${cmdName}' target. Falling back to ${fallback.cmd}.`),
+    );
+    return fallback;
+  }
+  return null;
+}
+
+export function resolveStackOverride(
+  stack: StackType,
+  cmdName: CommandName,
+  baseCmd: string,
+  warnings: string[],
+): CommonCommand {
+  if (stack === "go" && cmdName === "lint" && !Bun.which("golangci-lint")) {
+    warnings.push(formatNote("golangci-lint not found. Using 'go vet ./...' instead."));
+    return { name: cmdName, cmd: "go vet ./..." };
+  }
+  return { name: cmdName, cmd: baseCmd };
+}
+
+export async function findFallbackCommand(
+  cmdName: CommandName,
+  allIndicators: Array<{ indicator: string; stack: StackType }>,
+  projectRoot: string,
+): Promise<CommonCommand | null> {
+  const sorted = sortByPriority(allIndicators);
+
+  for (const { stack } of sorted.slice(1)) {
+    const stackDef = STACK_DEFINITIONS[stack];
+    const cmd = stackDef.commands[cmdName];
+    if (!cmd) continue;
+
+    if (stack.startsWith("node-")) {
+      const availableScripts = await checkPackageJsonScripts(projectRoot, [cmdName]);
+      const resolved = resolveNodeCommand(cmdName, cmd, availableScripts);
+      if (!resolved) continue;
+      return resolved;
+    }
+
+    return { name: cmdName, cmd };
+  }
+
+  return null;
+}

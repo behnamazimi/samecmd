@@ -1,0 +1,10 @@
+{
+  "name": "example-with-config",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Original dev script - will be overridden'",
+    "build": "echo 'Building with npm...'",
+    "test": "echo 'Testing with npm...'",
+    "my-custom-script": "echo 'This is a custom script'"
+  }
+}

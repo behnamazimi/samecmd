@@ -1,0 +1,165 @@
+# samecmd — LLM Context
+
+samecmd is a shell tool that gives every project the same short command names (`dev`, `build`, `test`, `fmt`, …) regardless of the tooling underneath. It runs as a shell hook on `cd` and injects shell functions for the current project.
+
+## Architecture
+
+```
+cli.ts (citty subcommands; runInternalCommand handles init/activate/run/teardown)
+  → shell/{init,activate,setup}.ts   generate the eval'd shell hook
+  → runner/index.ts                  runs a resolved command via runner/executor.ts
+                                      (Bun.spawn in prod, swappable ProcessExecutor in tests)
+  → project/resolve.ts               merges catalog + samecmd.yml + exposed scripts, trust-gated
+      → detector/index.ts             walks up, picks a stack, resolves catalog commands
+      → config/loader.ts              reads samecmd.yml
+      → trust/source.ts, config/trust.ts   hash-based trust for samecmd.yml + exposed scripts
+  → cli-ui.ts                        all output (stdout via `output`, stderr via `log.*`)
+```
+
+`loadProjectContext()` in `project/resolve.ts` is the one call every CLI/runner/activate
+entry point uses to get `{ context, systemConfig }` — add new call sites through it rather
+than re-deriving `resolveProject`'s options inline.
+
+## Detection flow
+
+1. `detectProject` (`detector/index.ts`) walks up from cwd via `walkUpToFindProject` until a git boundary or a known indicator file.
+2. `findAllIndicators` collects every stack indicator present in that directory; `sortByPriority` breaks ties — first wins.
+3. One override: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
+4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition.
+
+## Trust model (`samecmd.yml`)
+
+- `config/trust.ts` stores a `path → { status, hash }` map (SHA-256 of file content) in `trust.json`. States: `distrusted` (no record), `trusted` (hash matches), `changed` (hash differs since trusted), `blocked` (explicit `samecmd distrust`).
+- `trust/source.ts::evaluateTrustSource` is the shared gate for both samecmd.yml and exposed scripts: computes trust state, then partitions candidate commands into `accepted`/`skipped` (dangerous builtin, invalid name).
+- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
+
+## Custom project scripts (`expose_scripts`)
+
+- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`getAllMakefileTargets` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
+- Catalog/samecmd.yml commands win on name collision — filtered out before the trust check, so a shadowed script never shows as accepted or skipped.
+- Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/`Makefile` path, not samecmd.yml's).
+
+## `COMMAND_CATALOG` — single source of truth
+
+Defined in `stacks.ts` as `as const satisfies readonly CommandSpec[]`. Every canonical command name, display sort order, and Node script alias list lives here. `COMMAND_SCRIPT_ALIASES` and `CommandName` are both derived from it — never duplicated.
+
+```ts
+export const COMMAND_CATALOG = [
+  { name: "dev", sortOrder: 0, aliases: ["serve", "develop"] },
+  { name: "build", sortOrder: 1, aliases: ["compile", "bundle"] },
+  { name: "gen", sortOrder: 5, aliases: ["generate", "codegen", "graphql:codegen", "proto"] },
+  // … 24 total entries
+] as const satisfies readonly CommandSpec[];
+
+export type CommandName = (typeof COMMAND_CATALOG)[number]["name"];
+```
+
+Integrity is enforced by tests: no alias can appear under two canonicals, no duplicates within one canonical, no alias can shadow a canonical key.
+
+## `StackDefinition` interface
+
+```ts
+interface StackDefinition {
+  name: string; // display name, e.g. "Node/pnpm"
+  indicator: string; // primary file that signals this stack
+  priority: number; // lower wins ties — see priority table below
+  commands: Partial<Record<CommandName, string>>;
+  verifyBinary?: string; // warn instead of registering if this binary is missing
+  indicatorVariants?: string[]; // alternate indicator filenames (e.g. bun.lock)
+  checkIndicator?: (dir: string) => Promise<boolean>; // extra disambiguation (Hatch vs. plain pyproject.toml)
+}
+```
+
+`makeNodeStack(pm, indicator, priority, extras)` builds the four Node package-manager variants from one template — the one seam in `stacks.ts` with more than one real adapter, which is why it's a function instead of four hand-written literals.
+
+## Stack priorities (lower = higher priority)
+
+Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → uv(8) → PDM(9) → Poetry(10) → Hatch/pyproject(11) → pip/setup.py(12) → Gradle(13) → Maven(14) → Docker(15)
+
+## Shell integration notes
+
+- **zsh**: uses `chpwd` hook — fires only on directory change. Correct by design.
+- **bash**: uses `PROMPT_COMMAND` — fires on every prompt. Guarded with `$_SAMECMD_LAST_DIR` to skip if `$PWD` unchanged.
+- `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.
+- Unregistration uses `unfunction $cmd 2>/dev/null || unset -f $cmd 2>/dev/null` so it works in both zsh (has `unfunction`) and bash (only has `unset -f`).
+
+## User-facing CLI
+
+Seven subcommands appear in `samecmd --help`:
+
+| Command    | What it does                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| `setup`    | Writes `eval "$(samecmd init <shell>)"` to the user's rc file (idempotent)                                       |
+| `list`     | Print available commands in the current directory                                                                |
+| `why`      | Explain which indicators were found and how commands were resolved                                               |
+| `trust`    | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
+| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — ignore them and stop asking                    |
+| `config`   | Manage `~/.config/samecmd/config.yml` (get / set / list)                                                         |
+| `ignore`   | Manage the directory ignore list (add / remove / list)                                                           |
+
+Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInternalCommand(process.argv)` before citty runs — they never appear in help output.
+
+## User config (`~/.config/samecmd/config.yml`)
+
+```yaml
+disabled: false # kill switch — deactivates without touching shell config
+list_on_enter: false # print samecmd list on every cd into a project
+expose_scripts: false # also expose package.json/Makefile entries outside COMMAND_CATALOG
+ignored_dirs:
+  - /Users/me/scratch # exact-match ignore list; subdirs are NOT auto-ignored
+```
+
+Boolean keys managed via `samecmd config get/set/list`. Directory ignore list managed via `samecmd ignore add/remove/list`.
+
+## samecmd.yml (project-level)
+
+```yaml
+commands:
+  dev: "node --inspect server.js" # override common command
+  migrate:
+    cmd: "node scripts/migrate.js"
+    description: "Run database migrations" # custom command
+```
+
+Commands in `samecmd.yml` override common commands of the same name. Invalid names (shell builtins, non-alphanumeric) are rejected with a warning.
+
+## Commands, sources, and origins
+
+`ResolvedCommand` (`project/resolve.ts`) has two independent-sounding fields:
+
+- `source: "common" | "custom"` — display grouping only (does it render under `list`'s "Custom commands:" header?).
+- `origin: "catalog" | "config" | "script"` — where the definition actually came from; drives which trust gate (`configSource`/`scriptsSource`) applies on `run`.
+
+A samecmd.yml command that redefines a catalog name gets `source: "common"` (still groups with the built-ins) plus `overridden: true`, but `origin: "config"` (still trust-gated) — display grouping and trust origin are allowed to disagree on purpose.
+
+## Output channels (`cli-ui.ts`)
+
+- `output()` → stdout only. The result the caller asked for (shell code to `eval`, dry-run command, table/config output) — must stay pristine, so it's the only function that writes there.
+- `log.*()` → stderr only. Everything samecmd says _about_ the process (errors, warnings, prompts) — physically can't corrupt the `eval`'d stdout.
+- Both route through a swappable `Writer` (`processWriter` by default, `setWriter()` in tests) rather than calling `process.std*.write` directly — see `cli-ui.test.ts`.
+- Color is decided per-stream (`out` for stdout content, `err` for stderr content) off that stream's own `isTTY`/`NO_COLOR`/`FORCE_COLOR` — a single global would mis-color one stream whenever they diverge (e.g. `samecmd why > file`).
+
+## Dev commands
+
+```bash
+bun test                        # run all tests
+bun run typecheck               # tsc --noEmit
+bun run lint                    # oxlint src/
+bun run fmt                     # oxfmt src/
+bun run check                   # typecheck + lint + fmt
+make dev-shell                  # spawn zsh with samecmd loaded from source
+bun run src/cli.ts list         # run CLI from source
+```
+
+## Examples
+
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`).
+
+## Constraints
+
+- Runtime: **Bun only** (`Bun.file`, `Bun.YAML`, `Bun.spawn`, `Bun.which`). Not Node-compatible.
+- `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
+- `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, …) are blocked from being registered as command names.
+- Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
+- `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.
+- Tests use `Bun.write()` for file creation (not `node:fs` `writeFile`). `mkdtemp`, `mkdir`, `rm` from `node:fs/promises` are fine — Bun has no equivalents.

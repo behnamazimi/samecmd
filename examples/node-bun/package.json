@@ -1,0 +1,9 @@
+{
+  "name": "example-node-bun",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo 'Running dev with bun...'",
+    "build": "echo 'Building with bun...'",
+    "test": "echo 'Testing with bun...'"
+  }
+}

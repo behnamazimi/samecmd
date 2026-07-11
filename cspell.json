@@ -1,0 +1,25 @@
+{
+  "version": "0.2",
+  "words": [
+    "clippy",
+    "golangci",
+    "mkdocs",
+    "mypy",
+    "pyproject",
+    "pytest",
+    "lockb",
+    "pnpm",
+    "biome",
+    "depcheck",
+    "typecheck",
+    "chpwd",
+    "samecmd",
+    "citty",
+    "oxlint",
+    "oxfmt",
+    "codegen",
+    "lockfiles",
+    "gradlew",
+    "Dskip"
+  ]
+}
