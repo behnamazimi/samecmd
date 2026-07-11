@@ -1,8 +1,13 @@
 # samecmd
 
-Your projects already have commands. `npm run dev`, `cargo run`, `make test`, `poetry run pytest` — they're all there, just spelled differently every time.
+[![Checks](https://img.shields.io/github/actions/workflow/status/behnamazimi/samecmd/checks.yml?branch=main&label=checks)](https://github.com/behnamazimi/samecmd/actions/workflows/checks.yml)
+[![Latest release](https://img.shields.io/github/v/release/behnamazimi/samecmd)](https://github.com/behnamazimi/samecmd/releases/latest)
+[![Bun](https://img.shields.io/badge/runtime-Bun-000000?logo=bun&logoColor=white)](https://bun.sh)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-samecmd reads whatever project you're in and gives you the same short names — `dev`, `build`, `test`, `fmt`, and more — everywhere.
+Your projects already have commands. `npm run dev`, `cargo run`, `make test`, `poetry run pytest`, they're all there, just spelled differently every time.
+
+samecmd reads whatever project you're in and gives you the same short names (`dev`, `build`, `test`, `fmt`, and more) everywhere.
 
 ```bash
 cd ~/projects/web-app        # Node/pnpm
@@ -17,6 +22,8 @@ fmt                             # → make fmt
 ```
 
 No config needed. Just `cd` and start typing.
+
+![samecmd demo](demo.gif)
 
 ## Who is this for?
 

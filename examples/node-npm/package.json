@@ -1,6 +1,7 @@
 {
   "name": "example-node-npm",
   "version": "1.0.0",
+  "private": true,
   "scripts": {
     "dev": "echo 'Running dev with npm...'",
     "build": "echo 'Building with npm...'",

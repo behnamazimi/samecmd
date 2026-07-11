@@ -1,9 +1,11 @@
 {
   "name": "example-node-yarn",
   "version": "1.0.0",
+  "private": true,
   "scripts": {
     "dev": "echo 'Running dev with yarn...'",
     "build": "echo 'Building with yarn...'",
-    "test": "echo 'Testing with yarn...'"
+    "test": "echo 'Testing with yarn...'",
+    "build-prod": "echo 'Building production bundle with yarn...'"
   }
 }
