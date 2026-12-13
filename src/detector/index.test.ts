@@ -235,4 +235,19 @@ describe("example projects", () => {
     expect(names).toEqual(expect.arrayContaining(["build", "test", "lint", "fmt"]));
     expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("make test");
   });
+
+  test("make-go-fallback: fallbacks get the Go stack's binary check and lint override", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-go-fallback"));
+    expect(result.detectedStack).toBe("make");
+    const lint = result.commands.find((c) => c.name === "lint");
+    if (!Bun.which("go")) {
+      expect(lint).toBeUndefined();
+      expect(result.commands.map((c) => c.name)).toEqual(["build"]);
+    } else if (!Bun.which("golangci-lint")) {
+      expect(lint?.cmd).toBe("go vet ./...");
+      expect(result.warnings.join("\n")).toContain("golangci-lint not found");
+    } else {
+      expect(lint?.cmd).toBe("golangci-lint run");
+    }
+  });
 });

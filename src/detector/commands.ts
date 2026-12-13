@@ -80,7 +80,7 @@ export async function resolveMakeCommand(
   if (availableTargets.has(cmdName)) {
     return { name: cmdName, cmd: baseCmd };
   }
-  const fallback = await findFallbackCommand(cmdName, allIndicators, projectRoot);
+  const fallback = await findFallbackCommand(cmdName, allIndicators, projectRoot, warnings);
   if (fallback) {
     warnings.push(
       formatNote(`Makefile found but has no '${cmdName}' target. Falling back to ${fallback.cmd}.`),
@@ -103,10 +103,16 @@ export function resolveStackOverride(
   return { name: cmdName, cmd: baseCmd };
 }
 
+/**
+ * The command another stack detected in the same directory would provide, applying
+ * the same checks as a primary stack: its tool must be installed, and stack
+ * overrides (e.g. Go's golangci-lint fallback) apply.
+ */
 export async function findFallbackCommand(
   cmdName: CommandName,
   allIndicators: Array<{ indicator: string; stack: StackType }>,
   projectRoot: string,
+  warnings: string[] = [],
 ): Promise<CommonCommand | null> {
   const sorted = sortByPriority(allIndicators);
 
@@ -114,6 +120,7 @@ export async function findFallbackCommand(
     const stackDef = STACK_DEFINITIONS[stack];
     const cmd = stackDef.commands[cmdName];
     if (!cmd) continue;
+    if (stackDef.verifyBinary && !Bun.which(stackDef.verifyBinary)) continue;
 
     if (stack.startsWith("node-")) {
       const availableScripts = await checkPackageJsonScripts(projectRoot, [cmdName]);
@@ -122,7 +129,7 @@ export async function findFallbackCommand(
       return resolved;
     }
 
-    return { name: cmdName, cmd };
+    return resolveStackOverride(stack, cmdName, cmd, warnings);
   }
 
   return null;
