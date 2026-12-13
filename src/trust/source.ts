@@ -117,15 +117,22 @@ function trustStateReason(trust: TrustState): string {
 /**
  * Prompts for approval (unless already trusted) before a command from this
  * source runs, then persists trust on approval. Returns true if execution may
- * proceed. Runs on every command until the user trusts, even after
- * `samecmd distrust` — distrust records a reviewed "no", it doesn't suppress
- * the prompt permanently.
+ * proceed. A `blocked` source (`samecmd distrust`) never prompts: it is refused
+ * until the user runs `samecmd trust`.
  */
 export async function promptTrustAndPersist(
   source: EvaluatedTrustSource,
   opts: { commandName: string; commandLine: string },
 ): Promise<boolean> {
   if (source.trust === "trusted") return true;
+
+  if (source.trust === "blocked") {
+    log.error(
+      `'${opts.commandName}' comes from ${source.label}, which you distrusted.`,
+      "Run 'samecmd trust' to allow it.",
+    );
+    return false;
+  }
 
   const subject = subjectPhrase(source.origin);
 

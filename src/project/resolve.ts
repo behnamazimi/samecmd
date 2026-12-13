@@ -155,9 +155,9 @@ export async function resolveProject(
 
     // Commands defined in samecmd.yml run arbitrary shell. They're applied when the
     // file is trusted, or when the caller opts in via includeDistrusted (activate, run,
-    // list, why) and gates execution itself — `run` prompts before actually executing,
-    // even for a `blocked` (explicitly distrusted) config: distrust flags a config as
-    // reviewed-and-declined, it doesn't hide it or skip the approval prompt on run.
+    // list, why) and gates execution itself — `run` prompts before executing, and
+    // refuses outright for a `blocked` (explicitly distrusted) config. Distrusted
+    // commands stay visible so typing one explains why it won't run.
     if (configSource.trust === "trusted" || opts.includeDistrusted === true) {
       for (const entry of configSource.accepted) {
         const normalized = normalizedByName.get(entry.name)!;

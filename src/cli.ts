@@ -356,8 +356,8 @@ const distrustCommand = defineCommand({
       return;
     }
 
-    log.note("  Distrusted items still ask for approval before running.");
-    log.note("  Run 'samecmd trust' to approve them.");
+    log.note("  Distrusted commands are refused without asking.");
+    log.note("  Run 'samecmd trust' to allow them again.");
   },
 });
 

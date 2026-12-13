@@ -180,7 +180,7 @@ Anything here overrides the common command of the same name; new names are added
 > ```bash
 > samecmd trust        # review and approve everything in the current project
 > samecmd trust --yes  # approve without the interactive prompt
-> samecmd distrust      # stop trusting: ignore samecmd.yml, don't ask again
+> samecmd distrust      # stop trusting: its commands are refused, and samecmd stops asking
 > ```
 >
 > Editing the file (e.g. after a `git pull`) re-triggers the prompt. Records live in `~/.config/samecmd/trust.json`; common commands like `npm test` or `cargo build` are never gated.

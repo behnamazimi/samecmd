@@ -19,15 +19,17 @@ export async function generateActivateScript(startup = false): Promise<string> {
 
   const ignored = isDirectoryIgnored(process.cwd(), systemConfig);
 
-  // Nudge the user about a not-yet-trusted/changed/distrusted samecmd.yml whenever
-  // samecmd is live here. Goes to stderr (via log) so it reaches the terminal
-  // without being eval'd as shell code — the generated script is the stdout payload.
+  // Nudge the user about a not-yet-trusted/changed samecmd.yml whenever samecmd is
+  // live here (a distrusted one was already reviewed, so no nudge). Goes to stderr
+  // (via log) so it reaches the terminal without being eval'd as shell code — the
+  // generated script is the stdout payload.
   if (
     !systemConfig.disabled &&
     !ignored &&
     context.projectRoot &&
     context.configSource &&
-    context.configSource.trust !== "trusted"
+    context.configSource.trust !== "trusted" &&
+    context.configSource.trust !== "blocked"
   ) {
     log.line(
       err.dim(

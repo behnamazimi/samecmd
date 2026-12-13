@@ -8,9 +8,8 @@ import { ConfigFileError, getSystemConfigDir, writeFileAtomic } from "./system";
  * - `trusted`:   approved, and the file is unchanged since → commands are applied.
  * - `changed`:   was trusted, but the file content differs now → re-approval required.
  * - `blocked`:   the user ran `distrust` (reviewed and declined) → commands are still
- *                listed/registered (flagged as distrusted) and still prompt for
- *                approval on run, same as `distrusted`. It records an explicit "no"
- *                rather than silently suppressing execution.
+ *                listed/registered (flagged as distrusted), but `run` refuses them
+ *                without prompting, and activate stops nudging about them.
  *
  * `trust` and `distrust` toggle between `trusted` and `blocked`; either one can be
  * flipped by running the other. Only samecmd.yml-sourced commands are gated —

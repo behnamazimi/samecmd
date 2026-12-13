@@ -31,7 +31,7 @@ than re-deriving `resolveProject`'s options inline.
 
 - `config/trust.ts` stores a `path → { status, hash }` map (SHA-256 of file content) in `trust.json`. States: `distrusted` (no record), `trusted` (hash matches), `changed` (hash differs since trusted), `blocked` (explicit `samecmd distrust`).
 - `trust/source.ts::evaluateTrustSource` is the shared gate for both samecmd.yml and exposed scripts: computes trust state, then partitions candidate commands into `accepted`/`skipped` (dangerous builtin, invalid name).
-- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
+- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted or changed; a `blocked` source is refused without prompting, and `activate` doesn't nudge about it. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
 
 ## Custom project scripts (`expose_scripts`)
 
@@ -95,7 +95,7 @@ Seven subcommands appear in `samecmd --help`:
 | `list`     | Print available commands in the current directory                                                                |
 | `why`      | Explain which indicators were found and how commands were resolved                                               |
 | `trust`    | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
-| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — ignore them and stop asking                    |
+| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — refuse them and stop asking                    |
 | `config`   | Manage `~/.config/samecmd/config.yml` (get / set / list)                                                         |
 | `ignore`   | Manage the directory ignore list (add / remove / list)                                                           |
 

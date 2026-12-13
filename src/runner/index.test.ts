@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { buildInvocation, runCommand } from "./index";
 import { createFakeExecutor } from "./executor.fake";
 import { setWriter } from "../cli-ui";
-import { getTrustState, trustConfig } from "../config/trust";
+import { distrustConfig, getTrustState, trustConfig } from "../config/trust";
 
 describe("runCommand trust gating", () => {
   const originalCwd = process.cwd();
@@ -56,6 +56,17 @@ describe("runCommand trust gating", () => {
 
     expect(exitCode).toBe(0);
     expect(await getTrustState(configPath, await Bun.file(configPath).text())).toBe("trusted");
+  });
+
+  test("with-config: a distrusted samecmd.yml command is refused without prompting", async () => {
+    await distrustConfig(configPath);
+    globalThis.confirm = () => {
+      throw new Error("confirm should not be called for a distrusted config");
+    };
+
+    expect(await runCommand("dev", [], false, fake())).toBe(1);
+    // Catalog commands in the same project still run.
+    expect(await runCommand("test", [], false, fake())).toBe(0);
   });
 
   test("does not prompt once the config is already trusted", async () => {

@@ -132,8 +132,8 @@ function formatHeader(label: string, value: string): string {
 
 /**
  * Human phrase for why a samecmd.yml isn't trusted (empty once trusted).
- * `blocked` (explicit `distrust`) still gets a reason here — it changes what's
- * shown, not whether the command is listed or gated on run.
+ * `blocked` (explicit `distrust`) still gets a reason here: the command is
+ * listed, flagged, and refused on run.
  */
 export function trustReason(trust: TrustState): string {
   switch (trust) {
