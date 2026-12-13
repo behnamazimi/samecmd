@@ -25,17 +25,18 @@ than re-deriving `resolveProject`'s options inline.
 1. `detectProject` (`detector/index.ts`) walks up from cwd via `walkUpToFindProject` until a git boundary or a known indicator file.
 2. `findAllIndicators` collects every stack indicator present in that directory; `sortByPriority` breaks ties — first wins.
 3. One override: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
-4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition.
+4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition, with the same binary check and `resolveStackOverride` a primary stack gets. Makefile targets are parsed by `parseMakefileTargets` from whichever of `GNUmakefile`/`makefile`/`Makefile` make itself would read (`readMakefile`).
 
 ## Trust model (`samecmd.yml`)
 
 - `config/trust.ts` stores a `path → { status, hash }` map (SHA-256 of file content) in `trust.json`. States: `distrusted` (no record), `trusted` (hash matches), `changed` (hash differs since trusted), `blocked` (explicit `samecmd distrust`).
 - `trust/source.ts::evaluateTrustSource` is the shared gate for both samecmd.yml and exposed scripts: computes trust state, then partitions candidate commands into `accepted`/`skipped` (dangerous builtin, invalid name).
-- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
+- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted or changed; a `blocked` source is refused without prompting, and `activate` doesn't nudge about it. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
 
 ## Custom project scripts (`expose_scripts`)
 
-- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`getAllMakefileTargets` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
+- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`makefileTargetMap` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
+- Trust is pinned to the script bodies for `package.json` and to the whole Makefile text for Makefiles, so a recipe edit re-prompts.
 - Catalog/samecmd.yml commands win on name collision — filtered out before the trust check, so a shadowed script never shows as accepted or skipped.
 - Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/`Makefile` path, not samecmd.yml's).
 
@@ -74,7 +75,7 @@ interface StackDefinition {
 
 ## Stack priorities (lower = higher priority)
 
-Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → uv(8) → PDM(9) → Poetry(10) → Hatch/pyproject(11) → pip/setup.py(12) → Gradle(13) → Maven(14) → Docker(15)
+Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → uv(8) → PDM(9) → Poetry(10) → Hatch/pyproject(11) → pip/setup.py(12) → plain pyproject(13) → Gradle(14) → Maven(15) → Docker(16)
 
 ## Shell integration notes
 
@@ -82,6 +83,8 @@ Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → 
 - **bash**: uses `PROMPT_COMMAND` — fires on every prompt. Guarded with `$_SAMECMD_LAST_DIR` to skip if `$PWD` unchanged.
 - `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.
 - Unregistration uses `unfunction $cmd 2>/dev/null || unset -f $cmd 2>/dev/null` so it works in both zsh (has `unfunction`) and bash (only has `unset -f`).
+- Generated functions call `command samecmd run <name> -- "$@"` so a function can never resolve back to itself.
+- A command whose name is also a shell builtin (`SHELL_BUILTINS` in `constants.ts`, e.g. `test`, `help`) is wrapped in a guard (`functionDefinition` in `activate.ts`): it runs samecmd only when typed at the prompt (zsh `ZSH_EVAL_CONTEXT == toplevel:shfunc`, bash `${#FUNCNAME[@]} -eq 1`); calls from functions, rc files and sourced scripts fall through to the real builtin.
 
 ## User-facing CLI
 
@@ -93,7 +96,7 @@ Seven subcommands appear in `samecmd --help`:
 | `list`     | Print available commands in the current directory                                                                |
 | `why`      | Explain which indicators were found and how commands were resolved                                               |
 | `trust`    | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
-| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — ignore them and stop asking                    |
+| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — refuse them and stop asking                    |
 | `config`   | Manage `~/.config/samecmd/config.yml` (get / set / list)                                                         |
 | `ignore`   | Manage the directory ignore list (add / remove / list)                                                           |
 
@@ -106,7 +109,7 @@ disabled: false # kill switch — deactivates without touching shell config
 list_on_enter: false # print samecmd list on every cd into a project
 expose_scripts: false # also expose package.json/Makefile entries outside COMMAND_CATALOG
 ignored_dirs:
-  - /Users/me/scratch # exact-match ignore list; subdirs are NOT auto-ignored
+  - /Users/me/scratch # matches this dir, or any dir whose project root is this dir
 ```
 
 Boolean keys managed via `samecmd config get/set/list`. Directory ignore list managed via `samecmd ignore add/remove/list`.
@@ -153,13 +156,16 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`).
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `python-pyproject` is a plain `pyproject.toml` project. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules. `make-go-fallback` shows Make falling back to Go with Go's own checks.
 
 ## Constraints
 
 - Runtime: **Bun only** (`Bun.file`, `Bun.YAML`, `Bun.spawn`, `Bun.which`). Not Node-compatible.
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
-- `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, …) are blocked from being registered as command names.
+- `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
+- `samecmd run` runs from the project root with `SAMECMD_CWD` set to the caller's directory. A trailing `--dry-run` is samecmd's flag unless an earlier `--` hands it to the tool (`parseRunArgs`).
+- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
+- `config.yml` and `trust.json` are written atomically (`writeFileAtomic`) and never rewritten after a failed parse — reads treat a broken file as defaults/untrusted and warn; writes throw `ConfigFileError`.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.
 - Tests use `Bun.write()` for file creation (not `node:fs` `writeFile`). `mkdtemp`, `mkdir`, `rm` from `node:fs/promises` are fine — Bun has no equivalents.

@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { generateActivateScript } from "./activate";
+import { generateActivateScript, functionDefinition } from "./activate";
 
 describe("generateActivateScript", () => {
   // Isolate the trust store (lives under $XDG_CONFIG_HOME/samecmd) so these tests
@@ -87,6 +87,48 @@ describe("generateActivateScript", () => {
       for (const name of retained) {
         expect(blockFor(name)).toContain("function");
       }
+    });
+  }
+
+  test("generated functions call `command samecmd` so they can't recurse", () => {
+    expect(functionDefinition("dev")).toBe('function dev() { command samecmd run dev -- "$@"; }');
+  });
+
+  for (const shell of ["bash", "zsh"] as const) {
+    test(`${shell}: make-project's \`test\` runs samecmd only when typed at the prompt`, async () => {
+      process.chdir(resolve(originalCwd, "examples/make-project"));
+      const script = await generateActivateScript();
+      expect(script).toContain("function test()");
+
+      // A fake `samecmd` on PATH records whether the generated function reached it.
+      const bin = await mkdtemp(resolve(tmpdir(), "samecmd-bin-"));
+      await Bun.write(resolve(bin, "samecmd"), '#!/bin/sh\necho "SAMECMD $*"\n');
+      await Bun.spawn(["chmod", "+x", resolve(bin, "samecmd")]).exited;
+
+      const scriptFile = resolve(bin, "activate.sh");
+      await Bun.write(scriptFile, script);
+      const input = [
+        `. ${scriptFile}`,
+        'nested() { if test -n "x"; then echo BUILTIN-OK; fi; }',
+        "nested",
+        "test typed-arg",
+        "exit",
+      ].join("\n");
+      const args = shell === "zsh" ? ["zsh", "-f", "-i"] : ["bash", "--norc", "--noprofile", "-i"];
+      const proc = Bun.spawn(args, {
+        stdin: new Blob([input + "\n"]),
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      });
+      const output =
+        (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+      await proc.exited;
+      await rm(bin, { recursive: true, force: true });
+
+      expect(output).toContain("BUILTIN-OK");
+      expect(output).toContain("SAMECMD run test -- typed-arg");
+      expect(output.match(/SAMECMD/g)?.length).toBe(1);
     });
   }
 });

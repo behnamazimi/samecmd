@@ -20,3 +20,11 @@ commands:
   source:
     cmd: "make source"
     description: "Source environment (blocked — shadows shell built-in)"
+
+  # samecmd's own name and the builtins its generated shell code relies on.
+  samecmd:
+    cmd: "make samecmd"
+  printf:
+    cmd: "make printf"
+  command:
+    cmd: "make command"

@@ -1,5 +1,6 @@
 import { getTrustState, trustConfig, type TrustState } from "../config/trust";
-import { DANGEROUS_BUILTINS } from "../constants";
+import { ConfigFileError } from "../config/system";
+import { DANGEROUS_BUILTINS, RESERVED_NAME_PREFIX } from "../constants";
 import { formatWarning, err, log } from "../cli-ui";
 
 export interface TrustSourceEntry {
@@ -73,7 +74,10 @@ export async function evaluateTrustSource(spec: TrustSourceSpec): Promise<Evalua
   const skipped: Array<{ name: string; warning: string }> = [];
 
   for (const entry of spec.entries) {
-    if (DANGEROUS_BUILTINS.has(entry.name)) {
+    if (
+      DANGEROUS_BUILTINS.has(entry.name) ||
+      entry.name.toLowerCase().startsWith(RESERVED_NAME_PREFIX)
+    ) {
       skipped.push({ name: entry.name, warning: builtinWarning(spec.origin, entry.name) });
       continue;
     }
@@ -113,15 +117,22 @@ function trustStateReason(trust: TrustState): string {
 /**
  * Prompts for approval (unless already trusted) before a command from this
  * source runs, then persists trust on approval. Returns true if execution may
- * proceed. Runs on every command until the user trusts, even after
- * `samecmd distrust` — distrust records a reviewed "no", it doesn't suppress
- * the prompt permanently.
+ * proceed. A `blocked` source (`samecmd distrust`) never prompts: it is refused
+ * until the user runs `samecmd trust`.
  */
 export async function promptTrustAndPersist(
   source: EvaluatedTrustSource,
   opts: { commandName: string; commandLine: string },
 ): Promise<boolean> {
   if (source.trust === "trusted") return true;
+
+  if (source.trust === "blocked") {
+    log.error(
+      `'${opts.commandName}' comes from ${source.label}, which you distrusted.`,
+      "Run 'samecmd trust' to allow it.",
+    );
+    return false;
+  }
 
   const subject = subjectPhrase(source.origin);
 
@@ -151,7 +162,13 @@ export async function promptTrustAndPersist(
     return false;
   }
 
-  await trustConfig(source.path, source.content);
+  try {
+    await trustConfig(source.path, source.content);
+  } catch (e) {
+    if (!(e instanceof ConfigFileError)) throw e;
+    log.error(e.message);
+    return false;
+  }
   log.line(err.green(`✓ Trusted ${subject}.`));
   return true;
 }

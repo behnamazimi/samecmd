@@ -1,0 +1,9 @@
+{
+  "name": "example-node-python-polyglot",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Running frontend dev with pnpm...'",
+    "build": "echo 'Building frontend with pnpm...'"
+  }
+}

@@ -102,22 +102,25 @@ Not sure why a command resolved the way it did? Run `samecmd why` for a full exp
 Arguments after a command pass straight through to the underlying tool:
 
 ```bash
-dev --host 0.0.0.0 --port 3000    # → pnpm run dev -- --host 0.0.0.0 --port 3000
-test --watch                       # → pnpm test -- --watch
+dev --host 0.0.0.0 --port 3000    # → pnpm run dev --host 0.0.0.0 --port 3000
+test --watch                       # → pnpm test --watch  (npm gets `npm test -- --watch`)
 build --no-cache                   # → docker compose build --no-cache
 ```
 
-Add `--dry-run` to any command to print the resolved command instead of running it:
+Add `--dry-run` as the last argument to print the resolved command instead of running it. To pass `--dry-run` to the tool itself, put `--` before it:
 
 ```bash
-build --dry-run    # → pnpm run build   (printed, not executed)
+build --dry-run             # → pnpm run build   (printed, not executed)
+release -- --dry-run        # → pnpm run release -- --dry-run   (run)
 ```
+
+Commands always run from the project root, even when you call them from a subfolder. `$SAMECMD_CWD` holds the folder you ran them from, for scripts that need to resolve paths you typed there.
 
 ## Supported stacks
 
 | Stack         | Detected by                                      |
 | ------------- | ------------------------------------------------ |
-| Make          | `Makefile`                                       |
+| Make          | `Makefile`, `makefile`, or `GNUmakefile`         |
 | Node/pnpm     | `pnpm-lock.yaml`                                 |
 | Node/yarn     | `yarn.lock`                                      |
 | Node/bun      | `bun.lockb` or `bun.lock`                        |
@@ -129,6 +132,7 @@ build --dry-run    # → pnpm run build   (printed, not executed)
 | Python/Poetry | `poetry.lock`                                    |
 | Python/Hatch  | `pyproject.toml` with `[tool.hatch]`             |
 | Python/pip    | `setup.py`                                       |
+| Python        | `pyproject.toml` (any other build backend)       |
 | Gradle        | `gradlew`, `build.gradle`, or `build.gradle.kts` |
 | Maven         | `pom.xml`                                        |
 | Docker        | `docker-compose.yml` / `compose.yaml`            |
@@ -177,7 +181,7 @@ Anything here overrides the common command of the same name; new names are added
 > ```bash
 > samecmd trust        # review and approve everything in the current project
 > samecmd trust --yes  # approve without the interactive prompt
-> samecmd distrust      # stop trusting: ignore samecmd.yml, don't ask again
+> samecmd distrust      # stop trusting: its commands are refused, and samecmd stops asking
 > ```
 >
 > Editing the file (e.g. after a `git pull`) re-triggers the prompt. Records live in `~/.config/samecmd/trust.json`; common commands like `npm test` or `cargo build` are never gated.
@@ -210,9 +214,11 @@ Some directories — a monorepo root, a scratch folder, home itself — shouldn'
 ```bash
 samecmd ignore add            # ignore the current directory
 samecmd ignore add ~/scratch  # ignore a specific path
-samecmd ignore remove         # unignore the current directory
+samecmd ignore remove         # unignore the current directory (or the ignored project you're inside)
 samecmd ignore list           # show everything ignored
 ```
+
+Ignoring a project also covers its subfolders (`src/`, `tests/`, …). A monorepo package with its own `package.json` is a project of its own, so ignoring the monorepo root leaves its packages active.
 
 ## Troubleshooting
 

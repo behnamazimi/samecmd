@@ -2,14 +2,17 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { runSetup, runTeardown } from "./setup";
+import { bashRcFile, runSetup, runTeardown } from "./setup";
+import { setWriter } from "../cli-ui";
 
 describe("runSetup / runTeardown", () => {
   let rcFile: string;
   let tmpDir: string;
   let prevShell: string | undefined;
+  let restoreWriter: () => void;
 
   beforeEach(async () => {
+    restoreWriter = setWriter({ writeStdout: () => {}, writeStderr: () => {} });
     tmpDir = await mkdtemp(resolve(tmpdir(), "samecmd-rc-"));
     rcFile = resolve(tmpDir, "rcfile");
     prevShell = Bun.env["SHELL"];
@@ -17,6 +20,7 @@ describe("runSetup / runTeardown", () => {
   });
 
   afterEach(async () => {
+    restoreWriter();
     if (prevShell === undefined) delete Bun.env["SHELL"];
     else Bun.env["SHELL"] = prevShell;
     await rm(tmpDir, { recursive: true, force: true });
@@ -69,5 +73,27 @@ describe("runSetup / runTeardown", () => {
 
     const content = await Bun.file(rcFile).text();
     expect(content).toBe(original);
+  });
+
+  describe("bashRcFile", () => {
+    test("uses ~/.bashrc outside macOS", async () => {
+      expect(await bashRcFile("linux", tmpDir)).toBe(resolve(tmpDir, ".bashrc"));
+    });
+
+    test("macOS with no login file: creates ~/.bash_profile", async () => {
+      expect(await bashRcFile("darwin", tmpDir)).toBe(resolve(tmpDir, ".bash_profile"));
+    });
+
+    test("macOS: writes to the existing login file bash actually reads", async () => {
+      await Bun.write(resolve(tmpDir, ".profile"), "export PATH=$PATH:/x\n");
+      expect(await bashRcFile("darwin", tmpDir)).toBe(resolve(tmpDir, ".profile"));
+    });
+
+    test("macOS: uses ~/.bashrc when the login file sources it (ignoring comments)", async () => {
+      await Bun.write(resolve(tmpDir, ".bash_profile"), "# source ~/.bashrc\n");
+      expect(await bashRcFile("darwin", tmpDir)).toBe(resolve(tmpDir, ".bash_profile"));
+      await Bun.write(resolve(tmpDir, ".bash_profile"), "[ -f ~/.bashrc ] && . ~/.bashrc\n");
+      expect(await bashRcFile("darwin", tmpDir)).toBe(resolve(tmpDir, ".bashrc"));
+    });
   });
 });

@@ -3,7 +3,7 @@
 import { defineCommand, runMain } from "citty";
 import { generateInitScript, type ShellType } from "./shell/init";
 import { generateActivateScript } from "./shell/activate";
-import { runCommand } from "./runner/index";
+import { parseRunArgs, runCommand } from "./runner/index";
 import { runSetup, runTeardown } from "./shell/setup";
 import { loadProjectContext } from "./project/resolve";
 import { detectProject } from "./detector/index";
@@ -25,9 +25,23 @@ import {
   addIgnoredDir,
   removeIgnoredDir,
   isDirectoryIgnored,
+  findIgnoringEntry,
+  parseBooleanValue,
+  ConfigFileError,
   SYSTEM_CONFIG_SCHEMA,
   type SystemConfigKey,
 } from "./config/system";
+
+/** Runs a config/trust write, turning a refused write into an error message instead of a stack trace. */
+async function writeOrExit(write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (e) {
+    if (!(e instanceof ConfigFileError)) throw e;
+    log.error(e.message);
+    process.exit(1);
+  }
+}
 
 const setupCommand = defineCommand({
   meta: {
@@ -65,10 +79,8 @@ async function runInternalCommand(argv: string[]): Promise<boolean> {
       log.error("Usage: samecmd run <command> [args...]");
       process.exit(1);
     }
-    const dashDash = argv.indexOf("--");
-    const commandArgs = dashDash !== -1 ? argv.slice(dashDash + 1) : argv.slice(4);
-    const dryRun = argv.includes("--dry-run");
-    const exitCode = await runCommand(commandName, commandArgs, dryRun);
+    const { args, dryRun } = parseRunArgs(argv.slice(4));
+    const exitCode = await runCommand(commandName, args, dryRun);
     process.exit(exitCode);
   }
   return false;
@@ -92,7 +104,7 @@ const listCommand = defineCommand({
       return;
     }
     output(renderCommandTable(context.commands, context.configSource, context.scriptsSource));
-    if (isDirectoryIgnored(process.cwd(), systemConfig)) {
+    if (isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot)) {
       log.note("\n  This directory is ignored — commands are not active.");
       log.note('  Run: "samecmd ignore remove" to unignore this directory.');
     }
@@ -114,7 +126,7 @@ const whyCommand = defineCommand({
       return;
     }
     output(renderWhyOutput(common, context));
-    if (isDirectoryIgnored(process.cwd(), systemConfig)) {
+    if (isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot)) {
       log.note("\n  This directory is ignored — commands are not active.");
       log.note('  Run: "samecmd ignore remove" to unignore this directory.');
     }
@@ -158,7 +170,12 @@ const configSetCommand = defineCommand({
       );
       process.exit(1);
     }
-    await setSystemConfigKey(key as SystemConfigKey, value);
+    const parsed = parseBooleanValue(value);
+    if (parsed === null) {
+      log.error(`Invalid value for ${key}: ${value}`, "Use true or false.");
+      process.exit(1);
+    }
+    await writeOrExit(() => setSystemConfigKey(key as SystemConfigKey, parsed));
     const config = await loadSystemConfig();
     const resolved = config[key as SystemConfigKey];
     log.success(`${key} = ${resolved}`);
@@ -205,7 +222,7 @@ const ignoreAddCommand = defineCommand({
   async run({ args }) {
     const { resolve: resolvePath } = await import("node:path");
     const dir = resolvePath(args.path ?? process.cwd());
-    await addIgnoredDir(dir);
+    await writeOrExit(() => addIgnoredDir(dir));
     log.success(`Ignored: ${dir}`);
     log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
@@ -221,8 +238,13 @@ const ignoreRemoveCommand = defineCommand({
   },
   async run({ args }) {
     const { resolve: resolvePath } = await import("node:path");
-    const dir = resolvePath(args.path ?? process.cwd());
-    await removeIgnoredDir(dir);
+    let dir = resolvePath(args.path ?? process.cwd());
+    if (!args.path) {
+      // From inside an ignored project, unignore that project's root entry.
+      const config = await loadSystemConfig();
+      dir = findIgnoringEntry(dir, config, (await detectProject(dir)).projectRoot) ?? dir;
+    }
+    await writeOrExit(() => removeIgnoredDir(dir));
     log.success(`Removed from ignore list: ${dir}`);
     log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
@@ -312,7 +334,7 @@ const trustCommand = defineCommand({
     }
 
     for (const source of pending) {
-      await trustConfig(source.path, source.content);
+      await writeOrExit(() => trustConfig(source.path, source.content));
       log.success(`Trusted: ${source.path}`);
     }
   },
@@ -331,7 +353,7 @@ const distrustCommand = defineCommand({
     const sources = activeTrustSources(context);
 
     for (const source of sources) {
-      await distrustConfig(source.path);
+      await writeOrExit(() => distrustConfig(source.path));
       log.success(`Distrusted: ${source.path}`);
     }
 
@@ -340,8 +362,8 @@ const distrustCommand = defineCommand({
       return;
     }
 
-    log.note("  Distrusted items still ask for approval before running.");
-    log.note("  Run 'samecmd trust' to approve them.");
+    log.note("  Distrusted commands are refused without asking.");
+    log.note("  Run 'samecmd trust' to allow them again.");
   },
 });
 

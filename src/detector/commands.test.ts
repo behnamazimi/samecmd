@@ -30,6 +30,13 @@ describe("resolveCommands", () => {
     expect(fmt).toEqual({ name: "fmt", cmd: "npm run lint:format" });
   });
 
+  test("npm alias for a direct-run command goes through `npm run`", async () => {
+    dir = await makeTempProject({ "test:unit": "vitest", preview: "vite preview" });
+    const commands = await resolveCommands(dir, "node-npm", STACK_DEFINITIONS["node-npm"], [], []);
+    expect(commands.find((c) => c.name === "test")?.cmd).toBe("npm run test:unit");
+    expect(commands.find((c) => c.name === "start")?.cmd).toBe("npm run preview");
+  });
+
   test("command with no matching script is skipped", async () => {
     dir = await makeTempProject({ "lint:format": "prettier --write ." });
     const commands = await resolveCommands(dir, "node-npm", STACK_DEFINITIONS["node-npm"], [], []);

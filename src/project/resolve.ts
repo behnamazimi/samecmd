@@ -8,7 +8,8 @@ import {
 import {
   COMMAND_CATALOG,
   getAllPackageJsonScripts,
-  getAllMakefileTargets,
+  makefileTargetMap,
+  readMakefile,
   type StackType,
 } from "../detector/stacks";
 import { formatWarning } from "../cli-ui";
@@ -154,9 +155,9 @@ export async function resolveProject(
 
     // Commands defined in samecmd.yml run arbitrary shell. They're applied when the
     // file is trusted, or when the caller opts in via includeDistrusted (activate, run,
-    // list, why) and gates execution itself — `run` prompts before actually executing,
-    // even for a `blocked` (explicitly distrusted) config: distrust flags a config as
-    // reviewed-and-declined, it doesn't hide it or skip the approval prompt on run.
+    // list, why) and gates execution itself — `run` prompts before executing, and
+    // refuses outright for a `blocked` (explicitly distrusted) config. Distrusted
+    // commands stay visible so typing one explains why it won't run.
     if (configSource.trust === "trusted" || opts.includeDistrusted === true) {
       for (const entry of configSource.accepted) {
         const normalized = normalizedByName.get(entry.name)!;
@@ -178,11 +179,20 @@ export async function resolveProject(
   if (opts.scriptsEnabled && common.detectedStack) {
     const source = scriptCommandsSource(common.detectedStack);
     if (source) {
-      const sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
-      const allEntries =
-        source.pathSuffix === "package.json"
-          ? await getAllPackageJsonScripts(common.projectRoot)
-          : await getAllMakefileTargets(common.projectRoot);
+      let sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
+      let allEntries: Record<string, string>;
+      // What trust is pinned to: package.json's script bodies, or the whole Makefile —
+      // a recipe edit must re-prompt even though the target names didn't change.
+      let trustContent: string;
+      if (source.pathSuffix === "package.json") {
+        allEntries = await getAllPackageJsonScripts(common.projectRoot);
+        trustContent = JSON.stringify(allEntries);
+      } else {
+        const makefile = await readMakefile(common.projectRoot);
+        if (makefile) sourcePath = makefile.path;
+        allEntries = makefile ? makefileTargetMap(makefile.text) : {};
+        trustContent = makefile?.text ?? "";
+      }
 
       if (Object.keys(allEntries).length > 0) {
         // Commons (catalog/yml) win over same-named scripts — filtered out before the
@@ -195,7 +205,7 @@ export async function resolveProject(
           origin: "script",
           label: source.pathSuffix === "package.json" ? "package.json" : "makefile",
           path: sourcePath,
-          content: JSON.stringify(allEntries),
+          content: trustContent,
           namePattern: SCRIPT_COMMAND_NAME_PATTERN,
           entries: candidateEntries,
         });

@@ -1,0 +1,11 @@
+# A plain pyproject.toml (setuptools backend, no lockfile, no Hatch table):
+# detected as Python/pyproject.
+[project]
+name = "example-pyproject"
+version = "0.1.0"
+description = "Example plain pyproject.toml project for samecmd testing"
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"

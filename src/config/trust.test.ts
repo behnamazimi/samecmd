@@ -7,6 +7,7 @@ import {
   getTrustStorePath,
 } from "./trust";
 import { resolve } from "node:path";
+import { ConfigFileError } from "./system";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
@@ -67,5 +68,15 @@ describe("trust store", () => {
   test("hash is stable and content-sensitive", () => {
     expect(hashConfigContent(content)).toBe(hashConfigContent(content));
     expect(hashConfigContent(content)).not.toBe(hashConfigContent(content + " "));
+  });
+
+  test("an unparseable trust.json is treated as untrusted and never overwritten", async () => {
+    const broken = '{"version": 1, "trusted": {';
+    await Bun.write(getTrustStorePath(), broken);
+
+    expect(await getTrustState(path, content)).toBe("distrusted");
+    await expect(trustConfig(path, content)).rejects.toBeInstanceOf(ConfigFileError);
+    await expect(distrustConfig(path)).rejects.toBeInstanceOf(ConfigFileError);
+    expect(await Bun.file(getTrustStorePath()).text()).toBe(broken);
   });
 });

@@ -4,13 +4,19 @@ export interface ExecutedProcess {
 }
 
 export interface ProcessExecutor {
-  spawn(command: string, opts: { cwd: string }): ExecutedProcess;
+  /** `args` are passed as sh positional parameters ($1, $2, …), never re-parsed as shell code. */
+  spawn(
+    script: string,
+    args: string[],
+    opts: { cwd: string; env?: Record<string, string | undefined> },
+  ): ExecutedProcess;
 }
 
 export const bunProcessExecutor: ProcessExecutor = {
-  spawn(command, { cwd }) {
-    const proc = Bun.spawn(["sh", "-c", command], {
+  spawn(script, args, { cwd, env }) {
+    const proc = Bun.spawn(["sh", "-c", script, "sh", ...args], {
       cwd,
+      env,
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",

@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach } from "bun:test";
 import { detectProject } from "./index";
+import { STACK_DEFINITIONS } from "./stacks";
 import { resolve, join } from "node:path";
 import { realpathSync } from "node:fs";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
@@ -158,5 +159,95 @@ describe("monorepo workspace upgrade", () => {
     expect(result.detectedStack).toBe("node-pnpm");
     const devCmd = result.commands.find((c) => c.name === "dev");
     expect(devCmd?.cmd).toBe("pnpm run dev");
+  });
+});
+
+describe("example projects", () => {
+  test("node-npm: an alias of a direct-run command resolves through `npm run`", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/node-npm"));
+    // `test` exists, so it stays `npm test`; `start` only has the `preview` alias.
+    expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("npm test");
+    expect(result.commands.find((c) => c.name === "start")?.cmd).toBe("npm run preview");
+  });
+
+  test("make-project: a `docs:=` variable assignment isn't mistaken for a target", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-project"));
+    expect(result.commands.map((c) => c.name)).not.toContain("docs");
+    expect(result.commands.map((c) => c.name)).toContain("test");
+  });
+
+  test("docker-project: clean keeps named volumes", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/docker-project"));
+    expect(result.detectedStack).toBe("docker");
+    expect(STACK_DEFINITIONS.docker.commands.clean).toBe("docker compose down");
+    // Commands are only registered when docker is installed.
+    const clean = result.commands.find((c) => c.name === "clean");
+    if (clean) expect(clean.cmd).toBe("docker compose down");
+  });
+
+  test("node-python-polyglot: lockfiles from different ecosystems don't warn", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/node-python-polyglot"));
+    expect(result.detectedStack).toBe("node-pnpm");
+    expect(result.warnings.join("\n")).not.toContain("multiple lockfiles");
+  });
+
+  test("two Node lockfiles still warn", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "samecmd-locks-"));
+    await Bun.write(join(dir, "package.json"), "{}");
+    await Bun.write(join(dir, "pnpm-lock.yaml"), "");
+    await Bun.write(join(dir, "yarn.lock"), "");
+    const result = await detectProject(dir);
+    expect(result.warnings.join("\n")).toContain(
+      "multiple lockfiles found (pnpm-lock.yaml, yarn.lock)",
+    );
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("python-pyproject: a plain pyproject.toml is detected", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-pyproject");
+    const result = await detectProject(exampleDir);
+    expect(result.detectedStack).toBe("python-pyproject");
+    expect(result.stackName).toBe("Python/pyproject");
+    if (result.commands.length > 0) {
+      expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("pytest");
+      expect(result.commands.some((c) => c.name === "build")).toBe(false);
+    }
+  });
+
+  test("python-hatch-with-config: a Hatch pyproject.toml isn't also detected as plain pyproject", async () => {
+    const result = await detectProject(
+      resolve(__dirname, "../../examples/python-hatch-with-config"),
+    );
+    expect(result.allIndicators.map((i) => i.stack)).not.toContain("python-pyproject");
+  });
+
+  test("python-uv-project: uv ships no bare `uv run` dev/start; the Makefile's dev is used", async () => {
+    expect(STACK_DEFINITIONS["python-uv"].commands.dev).toBeUndefined();
+    expect(STACK_DEFINITIONS["python-uv"].commands.start).toBeUndefined();
+    const result = await detectProject(resolve(__dirname, "../../examples/python-uv-project"));
+    expect(result.commands.find((c) => c.name === "dev")?.cmd).toBe("make dev");
+  });
+
+  test("make-gnumakefile: GNUmakefile, multi-target lines and double-colon rules", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-gnumakefile"));
+    expect(result.detectedStack).toBe("make");
+    const names = result.commands.map((c) => c.name);
+    expect(names).toEqual(expect.arrayContaining(["build", "test", "lint", "fmt"]));
+    expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("make test");
+  });
+
+  test("make-go-fallback: fallbacks get the Go stack's binary check and lint override", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-go-fallback"));
+    expect(result.detectedStack).toBe("make");
+    const lint = result.commands.find((c) => c.name === "lint");
+    if (!Bun.which("go")) {
+      expect(lint).toBeUndefined();
+      expect(result.commands.map((c) => c.name)).toEqual(["build"]);
+    } else if (!Bun.which("golangci-lint")) {
+      expect(lint?.cmd).toBe("go vet ./...");
+      expect(result.warnings.join("\n")).toContain("golangci-lint not found");
+    } else {
+      expect(lint?.cmd).toBe("golangci-lint run");
+    }
   });
 });

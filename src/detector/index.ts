@@ -36,8 +36,10 @@ export async function detectProject(startDir?: string): Promise<DetectionResult>
   if (indicators.length === 0) return emptyResult({ projectRoot, warnings, allIndicators: [] });
 
   if (indicators.length > 1) {
+    // Only Node package managers compete for one project; uv.lock next to
+    // pnpm-lock.yaml is a polyglot repo, not a half-finished migration.
     const lockfiles = indicators.filter(
-      (i) => i.indicator.includes("lock") || i.indicator.includes(".lockb"),
+      (i) => i.stack.startsWith("node-") && i.stack !== "node-npm",
     );
     if (lockfiles.length > 1) {
       const names = lockfiles.map((i) => i.indicator).join(", ");

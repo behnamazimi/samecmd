@@ -4,10 +4,39 @@ import { log } from "../cli-ui";
 
 type ShellType = "zsh" | "bash";
 
-const RC_FILES: Record<ShellType, string> = {
-  zsh: join(homedir(), ".zshrc"),
-  bash: join(homedir(), ".bashrc"),
-};
+/** bash login shells read the first of these that exists, and only that one. */
+const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"];
+
+/** Every file setup may have written to; teardown cleans them all. */
+const ALL_RC_FILES = [".zshrc", ".bashrc", ...BASH_LOGIN_FILES].map((f) => join(homedir(), f));
+
+/**
+ * The file bash setup should write to. macOS terminals start login shells, which
+ * read the first existing login file (never ~/.bashrc unless that file sources it),
+ * so on darwin write there — creating ~/.bash_profile only when none exists, since
+ * a new ~/.bash_profile would stop bash from reading an existing ~/.profile.
+ */
+export async function bashRcFile(
+  platform: string = process.platform,
+  home = homedir(),
+): Promise<string> {
+  const bashrc = join(home, ".bashrc");
+  if (platform !== "darwin") return bashrc;
+  for (const name of BASH_LOGIN_FILES) {
+    const path = join(home, name);
+    let text: string;
+    try {
+      text = await Bun.file(path).text();
+    } catch {
+      continue;
+    }
+    const sourcesBashrc = text
+      .split("\n")
+      .some((line) => !line.trim().startsWith("#") && line.includes(".bashrc"));
+    return sourcesBashrc ? bashrc : path;
+  }
+  return join(home, ".bash_profile");
+}
 
 const INSTALLED_MARKER = "samecmd init";
 const BLOCK_COMMENT_MARKER = "samecmd — universal";
@@ -28,7 +57,7 @@ function detectShell(): ShellType | null {
 }
 
 export async function runTeardown(rcFilesOverride?: string[]): Promise<void> {
-  const rcFiles = rcFilesOverride ?? Object.values(RC_FILES);
+  const rcFiles = rcFilesOverride ?? ALL_RC_FILES;
   let removed = false;
 
   for (const rcFile of rcFiles) {
@@ -66,7 +95,8 @@ export async function runSetup(rcFileOverride?: string): Promise<void> {
     process.exit(1);
   }
 
-  const rcFile = rcFileOverride ?? RC_FILES[shell];
+  const rcFile =
+    rcFileOverride ?? (shell === "bash" ? await bashRcFile() : join(homedir(), ".zshrc"));
   const initLine = `eval "$(samecmd init ${shell})"`;
 
   let existing = "";

@@ -1,6 +1,7 @@
 import { loadProjectContext } from "../project/resolve";
 import { isDirectoryIgnored } from "../config/system";
 import { err, log, trustReason } from "../cli-ui";
+import { SHELL_BUILTINS } from "../constants";
 
 // Bare `for cmd in $_SAMECMD_ACTIVE` only word-splits in bash — zsh doesn't split
 // unquoted parameter expansions by default (SH_WORD_SPLIT is off), so the whole
@@ -16,17 +17,19 @@ export async function generateActivateScript(startup = false): Promise<string> {
   // execution behind a trust prompt when the file isn't trusted.
   const { context, systemConfig } = await loadProjectContext();
 
-  const ignored = isDirectoryIgnored(process.cwd(), systemConfig);
+  const ignored = isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot);
 
-  // Nudge the user about a not-yet-trusted/changed/distrusted samecmd.yml whenever
-  // samecmd is live here. Goes to stderr (via log) so it reaches the terminal
-  // without being eval'd as shell code — the generated script is the stdout payload.
+  // Nudge the user about a not-yet-trusted/changed samecmd.yml whenever samecmd is
+  // live here (a distrusted one was already reviewed, so no nudge). Goes to stderr
+  // (via log) so it reaches the terminal without being eval'd as shell code — the
+  // generated script is the stdout payload.
   if (
     !systemConfig.disabled &&
     !ignored &&
     context.projectRoot &&
     context.configSource &&
-    context.configSource.trust !== "trusted"
+    context.configSource.trust !== "trusted" &&
+    context.configSource.trust !== "blocked"
   ) {
     log.line(
       err.dim(
@@ -47,8 +50,7 @@ export async function generateActivateScript(startup = false): Promise<string> {
   lines.push(`_SAMECMD_ACTIVE="${commandNames}"`);
 
   for (const command of context.commands) {
-    const functionDef = `function ${command.name}() { samecmd run ${command.name} -- "$@"; }`;
-    lines.push(functionDef);
+    lines.push(functionDefinition(command.name));
   }
 
   if (systemConfig.list_on_enter && !startup) {
@@ -59,6 +61,21 @@ export async function generateActivateScript(startup = false): Promise<string> {
   }
 
   return lines.join("\n");
+}
+
+/**
+ * `command samecmd` so a function can never resolve back to itself. A name that is
+ * also a shell builtin (`test`) only runs samecmd when typed at the prompt — called
+ * from a function, rc file, or sourced script it falls through to the real builtin
+ * (zsh: ZSH_EVAL_CONTEXT is exactly `toplevel:shfunc`; bash: FUNCNAME has one entry).
+ */
+export function functionDefinition(name: string): string {
+  const run = `command samecmd run ${name} -- "$@"`;
+  if (!SHELL_BUILTINS.has(name)) return `function ${name}() { ${run}; }`;
+  const typedAtPrompt =
+    'if [ -n "${ZSH_VERSION-}" ]; then [[ $ZSH_EVAL_CONTEXT == toplevel:shfunc ]]; else [[ ${#FUNCNAME[@]} -eq 1 ]]; fi';
+  const fallThrough = `if [ -n "\${ZSH_VERSION-}" ] && (( \${+builtins[${name}]} )); then builtin ${name} "$@"; else command ${name} "$@"; fi; return`;
+  return `function ${name}() { ${typedAtPrompt} || { ${fallThrough}; }; ${run}; }`;
 }
 
 function generateDeactivateScript(): string {

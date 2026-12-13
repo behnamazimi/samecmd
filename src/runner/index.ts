@@ -27,6 +27,53 @@ async function ensureSourceTrustedForRun(
   });
 }
 
+/** A body that references its own args ($@, $*, $1…$9) places them itself instead of having them appended. */
+const PLACES_OWN_ARGS = /\$\{?[@*1-9]/;
+
+function shellQuote(arg: string): string {
+  return /^[A-Za-z0-9_/.,:=+@%-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Builds the `sh -c` script plus its positional args. User args are never spliced
+ * into the script text, so quoting, `$(…)` and `;` reach the tool as literal strings.
+ */
+export function buildInvocation(
+  command: Pick<ResolvedCommand, "cmd" | "origin">,
+  userArgs: string[],
+): { script: string; args: string[]; display: string } {
+  const cmd = command.cmd.trimEnd();
+  // npm treats `--flags` after the script name as its own config unless they follow `--`.
+  const needsSeparator =
+    command.origin !== "config" &&
+    /^npm\s/.test(cmd) &&
+    userArgs.length > 0 &&
+    userArgs[0] !== "--";
+  const args = needsSeparator ? ["--", ...userArgs] : userArgs;
+  const quoted = args.map(shellQuote).join(" ");
+
+  if (args.length === 0) return { script: cmd, args, display: cmd };
+  if (PLACES_OWN_ARGS.test(cmd)) return { script: cmd, args, display: `${cmd}  # args: ${quoted}` };
+  return { script: `${cmd} "$@"`, args, display: `${cmd} ${quoted}` };
+}
+
+/**
+ * Splits `samecmd run <name> …` args into samecmd's own `--dry-run` and the tool's args.
+ * Generated functions call `samecmd run <name> -- "$@"`, so `build --dry-run` arrives as
+ * `-- --dry-run`: a trailing `--dry-run` is samecmd's, unless an earlier `--` marks the
+ * rest as the tool's (`release -- --dry-run` → the tool gets `-- --dry-run`).
+ */
+export function parseRunArgs(argv: string[]): { args: string[]; dryRun: boolean } {
+  const dashDash = argv.indexOf("--");
+  const ownFlags = dashDash === -1 ? [] : argv.slice(0, dashDash);
+  const args = dashDash === -1 ? argv : argv.slice(dashDash + 1);
+  const trailing = args.at(-1) === "--dry-run" && !args.slice(0, -1).includes("--");
+  return {
+    args: trailing ? args.slice(0, -1) : args,
+    dryRun: trailing || ownFlags.includes("--dry-run"),
+  };
+}
+
 export async function runCommand(
   commandName: string,
   args: string[],
@@ -54,10 +101,10 @@ export async function runCommand(
     return 1;
   }
 
-  const fullCommand = args.length > 0 ? `${command.cmd} ${args.join(" ")}` : command.cmd;
+  const invocation = buildInvocation(command, args);
 
   if (dryRun) {
-    output(fullCommand);
+    output(invocation.display);
     return 0;
   }
 
@@ -71,10 +118,14 @@ export async function runCommand(
     log.line(`[samecmd] Project root: ${context.projectRoot}`);
     log.line(`[samecmd] Stack: ${context.stackName || "unknown"}`);
     log.line(`[samecmd] Indicator: ${context.indicator || "unknown"}`);
-    log.line(`[samecmd] Executing: ${fullCommand}`);
+    log.line(`[samecmd] Executing: ${invocation.display}`);
   }
 
-  const proc = executor.spawn(fullCommand, { cwd: context.projectRoot });
+  // Commands run from the project root; SAMECMD_CWD tells them where the user actually was.
+  const proc = executor.spawn(invocation.script, invocation.args, {
+    cwd: context.projectRoot,
+    env: { ...process.env, SAMECMD_CWD: process.cwd() },
+  });
 
   const onSigint = () => proc.kill();
   process.on("SIGINT", onSigint);

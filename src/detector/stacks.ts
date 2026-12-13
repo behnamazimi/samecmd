@@ -1,3 +1,5 @@
+import { readdir } from "node:fs/promises";
+
 export type StackType =
   | "make"
   | "node-pnpm"
@@ -11,6 +13,7 @@ export type StackType =
   | "python-poetry"
   | "python-hatch"
   | "python-pip"
+  | "python-pyproject"
   | "gradle"
   | "maven"
   | "docker";
@@ -116,6 +119,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   make: {
     name: "Make",
     indicator: "Makefile",
+    indicatorVariants: ["GNUmakefile", "makefile"],
     priority: 1,
     commands: Object.fromEntries(
       COMMAND_CATALOG.map(({ name }) => [name, `make ${name}`]),
@@ -169,13 +173,12 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
     name: "Python/uv",
     indicator: "uv.lock",
     priority: 8,
+    // No dev/start: a bare `uv run` needs a command, and there's no common one to default to.
     commands: {
-      dev: "uv run",
       build: "uv build",
       test: "uv run pytest",
       lint: "uv run ruff check .",
       fmt: "uv run ruff format .",
-      start: "uv run",
       clean: "rm -rf dist build *.egg-info",
       typecheck: "uv run mypy .",
       check: "uv run ruff check .",
@@ -260,11 +263,34 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
     },
     verifyBinary: "python3",
   },
+  "python-pyproject": {
+    name: "Python/pyproject",
+    indicator: "pyproject.toml",
+    priority: 13,
+    // Same as setup.py minus `build`: `pip install -e .` isn't a build, and backends differ.
+    commands: {
+      test: "pytest",
+      lint: "ruff check .",
+      fmt: "black .",
+      clean: "rm -rf dist build *.egg-info",
+      typecheck: "mypy .",
+      check: "ruff check .",
+    },
+    verifyBinary: "python3",
+    // Hatch projects (same indicator, priority 11) get the Hatch stack instead.
+    checkIndicator: async (dir: string) => {
+      try {
+        return !(await Bun.file(`${dir}/pyproject.toml`).text()).includes("[tool.hatch");
+      } catch {
+        return false;
+      }
+    },
+  },
   gradle: {
     name: "Gradle",
     indicator: "gradlew",
     indicatorVariants: ["build.gradle", "build.gradle.kts"],
-    priority: 13,
+    priority: 14,
     commands: {
       build: "./gradlew assemble",
       test: "./gradlew test",
@@ -278,7 +304,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   maven: {
     name: "Maven",
     indicator: "pom.xml",
-    priority: 14,
+    priority: 15,
     commands: {
       build: "mvn package -DskipTests",
       test: "mvn test",
@@ -293,13 +319,14 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   docker: {
     name: "Docker",
     indicator: "docker-compose.yml",
-    priority: 15,
+    priority: 16,
     commands: {
       dev: "docker compose up",
       build: "docker compose build",
       test: "docker compose run --rm test",
       start: "docker compose up -d",
-      clean: "docker compose down -v",
+      // No `-v`: removing named volumes would wipe database data on a casual `clean`.
+      clean: "docker compose down",
       check: "docker compose config",
     },
     verifyBinary: "docker",
@@ -338,12 +365,43 @@ async function readPackageJsonScripts(dir: string): Promise<Record<string, strin
   }
 }
 
-async function readMakefileText(dir: string): Promise<string | null> {
+/** Makefile names in GNU make's own lookup order. */
+const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
+
+/**
+ * The Makefile `make` would read in `dir`, with its text. Matched against the real
+ * directory listing so a case-insensitive filesystem reports the file's actual name.
+ */
+export async function readMakefile(dir: string): Promise<{ path: string; text: string } | null> {
+  let entries: string[];
   try {
-    return await Bun.file(`${dir}/Makefile`).text();
+    entries = await readdir(dir);
   } catch {
     return null;
   }
+  const name = MAKEFILE_NAMES.find((n) => entries.includes(n));
+  if (!name) return null;
+  try {
+    const path = `${dir}/${name}`;
+    return { path, text: await Bun.file(path).text() };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Explicit target names, in file order. A target line starts at column 0 and may
+ * declare several targets (`build test: deps`); `.PHONY:`, pattern rules (`%.o:`),
+ * and `:=` / `::=` assignments don't match. Double-colon rules (`lint::`) do.
+ */
+export function parseMakefileTargets(text: string): string[] {
+  const names: string[] = [];
+  for (const match of text.matchAll(
+    /^([A-Za-z0-9_-]+(?:[ \t]+[A-Za-z0-9_-]+)*)[ \t]*::?(?![:=])/gm,
+  )) {
+    for (const name of match[1]!.split(/[ \t]+/)) if (!names.includes(name)) names.push(name);
+  }
+  return names;
 }
 
 /**
@@ -379,15 +437,10 @@ export async function checkMakefileTargets(
   dir: string,
   targets: CommandName[],
 ): Promise<Set<CommandName>> {
-  const available = new Set<CommandName>();
-  const content = await readMakefileText(dir);
-  if (content === null) return available;
-  for (const target of targets) {
-    if (new RegExp(`^${target}:`, "m").test(content)) {
-      available.add(target);
-    }
-  }
-  return available;
+  const makefile = await readMakefile(dir);
+  if (!makefile) return new Set();
+  const defined = new Set(parseMakefileTargets(makefile.text));
+  return new Set(targets.filter((t) => defined.has(t)));
 }
 
 /** All `scripts` entries in package.json, name → script body — not filtered to the catalog. */
@@ -395,18 +448,7 @@ export async function getAllPackageJsonScripts(dir: string): Promise<Record<stri
   return readPackageJsonScripts(dir);
 }
 
-/**
- * All Makefile targets, name → `make <name>` — not filtered to the catalog.
- * Anchored at column 0 so pattern rules (`%.o: %.c`), `.PHONY:`, and `:=` variable
- * assignments are naturally excluded by the charset/negative lookahead.
- */
-export async function getAllMakefileTargets(dir: string): Promise<Record<string, string>> {
-  const targets: Record<string, string> = {};
-  const content = await readMakefileText(dir);
-  if (content === null) return targets;
-  for (const match of content.matchAll(/^([A-Za-z0-9_-]+):(?!=)/gm)) {
-    const name = match[1]!;
-    targets[name] = `make ${name}`;
-  }
-  return targets;
+/** All Makefile targets, name → `make <name>` — not filtered to the catalog. */
+export function makefileTargetMap(text: string): Record<string, string> {
+  return Object.fromEntries(parseMakefileTargets(text).map((name) => [name, `make ${name}`]));
 }

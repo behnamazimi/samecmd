@@ -8,3 +8,12 @@ services:
   test:
     image: alpine:latest
     command: echo "Running tests via samecmd"
+
+  # `clean` runs `docker compose down` without `-v`, so this volume's data survives.
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+volumes:
+  db-data:
