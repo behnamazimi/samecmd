@@ -302,7 +302,8 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
       build: "docker compose build",
       test: "docker compose run --rm test",
       start: "docker compose up -d",
-      clean: "docker compose down -v",
+      // No `-v`: removing named volumes would wipe database data on a casual `clean`.
+      clean: "docker compose down",
       check: "docker compose config",
     },
     verifyBinary: "docker",

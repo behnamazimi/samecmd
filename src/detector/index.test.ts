@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach } from "bun:test";
 import { detectProject } from "./index";
+import { STACK_DEFINITIONS } from "./stacks";
 import { resolve, join } from "node:path";
 import { realpathSync } from "node:fs";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
@@ -173,6 +174,15 @@ describe("example projects", () => {
     const result = await detectProject(resolve(__dirname, "../../examples/make-project"));
     expect(result.commands.map((c) => c.name)).not.toContain("docs");
     expect(result.commands.map((c) => c.name)).toContain("test");
+  });
+
+  test("docker-project: clean keeps named volumes", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/docker-project"));
+    expect(result.detectedStack).toBe("docker");
+    expect(STACK_DEFINITIONS.docker.commands.clean).toBe("docker compose down");
+    // Commands are only registered when docker is installed.
+    const clean = result.commands.find((c) => c.name === "clean");
+    if (clean) expect(clean.cmd).toBe("docker compose down");
   });
 
   test("make-gnumakefile: GNUmakefile, multi-target lines and double-colon rules", async () => {
