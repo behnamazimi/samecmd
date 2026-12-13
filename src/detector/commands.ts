@@ -64,7 +64,8 @@ export function resolveNodeCommand(
 ): CommonCommand | null {
   const actualScript = availableScripts.get(cmdName);
   if (!actualScript) return null;
-  const cmd = actualScript !== cmdName ? baseCmd.replace(/\S+$/, actualScript) : baseCmd;
+  // An alias always goes through `<pm> run`: `npm test` → `npm test:unit` isn't a valid npm command.
+  const cmd = actualScript === cmdName ? baseCmd : `${baseCmd.split(" ")[0]} run ${actualScript}`;
   return { name: cmdName, cmd };
 }
 

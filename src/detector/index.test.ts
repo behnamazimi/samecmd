@@ -160,3 +160,12 @@ describe("monorepo workspace upgrade", () => {
     expect(devCmd?.cmd).toBe("pnpm run dev");
   });
 });
+
+describe("example projects", () => {
+  test("node-npm: an alias of a direct-run command resolves through `npm run`", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/node-npm"));
+    // `test` exists, so it stays `npm test`; `start` only has the `preview` alias.
+    expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("npm test");
+    expect(result.commands.find((c) => c.name === "start")?.cmd).toBe("npm run preview");
+  });
+});

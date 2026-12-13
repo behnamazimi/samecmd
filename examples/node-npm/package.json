@@ -8,6 +8,8 @@
     "test": "echo 'Testing with npm...'",
     "lint:format": "echo 'Formatting with Prettier...'",
     "check-types": "echo 'Type checking with tsc...'",
-    "lint": "echo 'Linting with npm...'"
+    "lint": "echo 'Linting with npm...'",
+    "preview": "echo 'Previewing with npm...'",
+    "test:unit": "echo 'Unit testing with npm...'"
   }
 }
