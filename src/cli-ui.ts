@@ -108,13 +108,18 @@ export function formatNote(message: string): string {
   return `${out.dim("[samecmd]")} ${out.dim("Note:")} ${message}`;
 }
 
-/** The run banner — emitted to stderr by the runner, so styled with `err`. */
-export function formatRunHeader(version: string, commandName: string): string {
-  return `${err.dim("samecmd")} ${err.dim(`v${version}`)} ${err.dim("→")} ${err.cyan(commandName)}`;
+/**
+ * The run banner — emitted to stderr by the runner, so styled with `err`. Shows the
+ * resolved command (`→ pnpm test`), first line only for a multi-line samecmd.yml body.
+ */
+export function formatRunHeader(version: string, command: string): string {
+  const [first, ...rest] = command.split("\n");
+  const shown = rest.length > 0 ? `${first} …` : first!;
+  return `${err.dim("samecmd")} ${err.dim(`v${version}`)} ${err.dim("→")} ${err.cyan(shown)}`;
 }
 
 export function formatDetectionInfo(context: ProjectContext): string {
-  if (context.allIndicators.length === 0) return "unknown";
+  if (context.allIndicators.length === 0) return "no stack detected";
 
   const parts = context.allIndicators.map((ind) => {
     const stackName =
@@ -166,9 +171,8 @@ export function formatTrustWarning(context: {
   }
   if (affected.length === 0) return "";
 
-  const verb = affected.length > 1 ? "aren't" : "isn't";
   return formatWarning(
-    `Custom commands from ${affected.join(" and ")} ${verb} trusted yet.`,
+    `Commands from ${affected.join(" and ")} aren't trusted yet.`,
     "They'll ask for approval before running — run 'samecmd trust' to approve them up front.",
   );
 }

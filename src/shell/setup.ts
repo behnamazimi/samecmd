@@ -116,5 +116,6 @@ export async function runSetup(rcFileOverride?: string): Promise<void> {
   await Bun.write(rcFile, `${existing}${separator}${block}`);
 
   log.line(`Added to ${rcFile}.`);
-  log.line(`Run:  source ${rcFile}`);
+  log.line(`Run:  source ${rcFile}   (or open a new terminal)`);
+  log.line("Then cd into a project and run: samecmd list");
 }

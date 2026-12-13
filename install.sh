@@ -104,3 +104,4 @@ case ":${PATH}:" in
 esac
 
 info "  • Run: ${GREEN}samecmd setup${RESET}"
+info "  • Then open a new terminal, cd into a project, and run: ${GREEN}samecmd list${RESET}"

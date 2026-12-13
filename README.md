@@ -2,34 +2,50 @@
 
 [![Checks](https://img.shields.io/github/actions/workflow/status/behnamazimi/samecmd/checks.yml?branch=main&label=checks)](https://github.com/behnamazimi/samecmd/actions/workflows/checks.yml)
 [![Latest release](https://img.shields.io/github/v/release/behnamazimi/samecmd)](https://github.com/behnamazimi/samecmd/releases/latest)
-[![Bun](https://img.shields.io/badge/runtime-Bun-000000?logo=bun&logoColor=white)](https://bun.sh)
+[![Built with Bun](https://img.shields.io/badge/built_with-Bun-000000?logo=bun&logoColor=white)](https://bun.sh)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Your projects already have commands. `npm run dev`, `cargo run`, `make test`, `poetry run pytest`, they're all there, just spelled differently every time.
+**Same commands. Any stack. Zero config.** Type `dev`, `test` or `build` in any project and samecmd runs the right tool for it.
 
-samecmd reads whatever project you're in and gives you the same short names (`dev`, `build`, `test`, `fmt`, and more) everywhere.
+Is it `pnpm dev`, `cargo run` or `make dev`? `npm test`, `uv run pytest` or `go test ./...`? If you switch between projects, you look this up every day. samecmd reads the files the project already has (`package.json`, `Cargo.toml`, `Makefile`, `uv.lock`, …) when you `cd` in, and gives you the same short commands everywhere.
 
 ```bash
-cd ~/projects/web-app        # Node/pnpm
-dev                           # → pnpm run dev
-
-cd ~/projects/api             # Rust
-dev                           # → cargo run
-
-cd ~/projects/data-pipeline    # Python/uv + Makefile
-test                            # → make test
-fmt                             # → make fmt
+cd ~/projects/web-app   && dev     # → pnpm run dev
+cd ~/projects/api       && dev     # → cargo run
+cd ~/projects/pipeline  && test    # → make test   (the Makefile wins over uv)
+test --dry-run                     # prints `make test` and doesn't run it
 ```
 
-No config needed. Just `cd` and start typing.
+16 stacks: Node (pnpm, yarn, bun, npm), Make, Rust, Go, Python (uv, PDM, Poetry, Hatch, pip), Gradle, Maven and Docker Compose. Works in zsh and bash. Installs as a single binary, with no runtime to install.
 
 ![samecmd demo](demo.gif)
 
+## Get started
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/install.sh | bash
+samecmd setup              # adds one line to ~/.zshrc or ~/.bashrc
+```
+
+Open a new terminal, `cd` into any project, and run `samecmd list` to see your commands. More install options are under [Installation](#installation).
+
+## Why not aliases, direnv, Makefile or just?
+
+- **Aliases** are global. `alias dev='pnpm dev'` is wrong as soon as you `cd` into a Rust repo. samecmd's commands change with the directory.
+- **direnv** loads a different setup for each directory, but you write and maintain an `.envrc` in every repo. samecmd needs nothing new in the repo.
+- **just, Task and make** need someone to write a file for each repo, and every repo picks its own names. samecmd gives every repo the same names, including repos you don't own. If a repo has a Makefile, samecmd runs its targets. justfiles and Taskfiles aren't detected yet; point a [`samecmd.yml`](#custom-commands) at them.
+
+## Safe by default
+
+- **Shell builtins stay intact.** `test` and `help` are shell builtins. samecmd's `test` runs your test suite only when you type it at the prompt. `test -f file` in scripts, functions and rc files still calls the real builtin. samecmd never takes over `cd`, `ls`, `rm` or shell keywords.
+- **Project-defined commands need your approval.** Commands from a repo's `samecmd.yml`, or from extra scripts you choose to expose, don't run until you approve them, and samecmd asks again when the file changes. See [Custom commands](#custom-commands).
+- **You can always check before running.** `--dry-run` prints the exact command. `samecmd why` shows which files were found and how each command was resolved.
+
 ## Who is this for?
 
-- You jump between projects and keep mistyping commands. `test` should just work — whether the project uses Jest, pytest, `cargo test`, or a Makefile.
-- Your team keeps asking "how do I run this?" Drop a `samecmd.yml` in the repo. Everyone gets the same commands, no docs needed.
-- You're switching from yarn to pnpm, or Poetry to uv. The underlying tool changes — `dev` and `test` don't.
+- You switch between projects and type the wrong command. `test` should just work, whether the project uses Jest, pytest, `cargo test` or a Makefile.
+- Your team keeps asking "how do I run this?" Commit a `samecmd.yml`, and everyone who uses samecmd gets the same commands without reading docs.
+- You're moving from yarn to pnpm, or from Poetry to uv. The tool changes, but `dev` and `test` stay the same.
 
 ## Installation
 
@@ -65,16 +81,7 @@ Whichever way you installed, wire it into your shell:
 samecmd setup
 ```
 
-This detects your shell (zsh or bash), adds the hook to your rc file, and tells you to reload it. Do this once — after that, commands activate automatically every time you `cd`.
-
-> [!TIP]
-> Uninstalling later? No need to clone the repo:
->
-> ```bash
-> curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/uninstall.sh | bash
-> ```
->
-> This removes the shell hook, the binary, and `~/.config/samecmd` — wherever it was installed. If you have a cloned copy of the repo, `make uninstall` does the same thing.
+This detects your shell (zsh or bash), adds the hook to your rc file, and tells you to reload it. You only do this once. After that, commands are set up automatically every time you `cd`.
 
 ## How it works
 
@@ -85,7 +92,7 @@ samecmd list
 ```
 
 ```text
-samecmd common: Node/pnpm (pnpm-lock.yaml)
+samecmd common: Node/pnpm (pnpm-lock.yaml), Node/npm (package.json)
 
   dev        pnpm run dev     [common]
   build      pnpm run build   [common]
@@ -95,7 +102,7 @@ samecmd common: Node/pnpm (pnpm-lock.yaml)
   typecheck  pnpm run tsc     [common]
 ```
 
-For Node projects, it checks your actual `package.json` scripts, so a command only shows up if it really exists — and it recognizes near-misses too (a project with `lint:format` gets `fmt` working automatically).
+For Node projects, samecmd checks your actual `package.json` scripts, so a command only shows up if the script exists. It also recognizes common variants: a project with a `lint:format` script gets `fmt`. In a pnpm, yarn or bun workspace, each package uses the workspace root's lockfile, so `dev` runs with the package manager the monorepo actually uses.
 
 Not sure why a command resolved the way it did? Run `samecmd why` for a full explanation.
 
@@ -104,8 +111,10 @@ Arguments after a command pass straight through to the underlying tool:
 ```bash
 dev --host 0.0.0.0 --port 3000    # → pnpm run dev --host 0.0.0.0 --port 3000
 test --watch                       # → pnpm test --watch  (npm gets `npm test -- --watch`)
-build --no-cache                   # → docker compose build --no-cache
+build --no-cache                   # in a Docker Compose project: docker compose build --no-cache
 ```
+
+Arguments are passed to the tool unchanged. samecmd never re-parses them as shell code.
 
 Add `--dry-run` as the last argument to print the resolved command instead of running it. To pass `--dry-run` to the tool itself, put `--` before it:
 
@@ -118,26 +127,26 @@ Commands always run from the project root, even when you call them from a subfol
 
 ## Supported stacks
 
-| Stack         | Detected by                                      |
-| ------------- | ------------------------------------------------ |
-| Make          | `Makefile`, `makefile`, or `GNUmakefile`         |
-| Node/pnpm     | `pnpm-lock.yaml`                                 |
-| Node/yarn     | `yarn.lock`                                      |
-| Node/bun      | `bun.lockb` or `bun.lock`                        |
-| Node/npm      | `package.json`                                   |
-| Rust          | `Cargo.toml`                                     |
-| Go            | `go.mod`                                         |
-| Python/uv     | `uv.lock`                                        |
-| Python/PDM    | `pdm.lock`                                       |
-| Python/Poetry | `poetry.lock`                                    |
-| Python/Hatch  | `pyproject.toml` with `[tool.hatch]`             |
-| Python/pip    | `setup.py`                                       |
-| Python        | `pyproject.toml` (any other build backend)       |
-| Gradle        | `gradlew`, `build.gradle`, or `build.gradle.kts` |
-| Maven         | `pom.xml`                                        |
-| Docker        | `docker-compose.yml` / `compose.yaml`            |
+| Stack            | Detected by                                      |
+| ---------------- | ------------------------------------------------ |
+| Make             | `Makefile`, `makefile`, or `GNUmakefile`         |
+| Node/pnpm        | `pnpm-lock.yaml`                                 |
+| Node/yarn        | `yarn.lock`                                      |
+| Node/bun         | `bun.lockb` or `bun.lock`                        |
+| Node/npm         | `package.json`                                   |
+| Rust             | `Cargo.toml`                                     |
+| Go               | `go.mod`                                         |
+| Python/uv        | `uv.lock`                                        |
+| Python/PDM       | `pdm.lock`                                       |
+| Python/Poetry    | `poetry.lock`                                    |
+| Python/Hatch     | `pyproject.toml` with `[tool.hatch]`             |
+| Python/pip       | `setup.py`                                       |
+| Python/pyproject | `pyproject.toml` (any other build backend)       |
+| Gradle           | `gradlew`, `build.gradle`, or `build.gradle.kts` |
+| Maven            | `pom.xml`                                        |
+| Docker           | `docker-compose.yml` / `compose.yaml`            |
 
-If a directory matches more than one (say, a Makefile sitting on top of a Python project), the more specific tool wins — Makefile always takes priority.
+If a directory matches more than one stack, the one higher in this table wins, so a Makefile always comes first. In a Python project with a Makefile, `test` runs `make test`. If the Makefile has no `test` target, samecmd uses the other stack instead (`uv run pytest`) and tells you it did.
 
 ### Canonical commands
 
@@ -147,18 +156,21 @@ Every stack maps onto the same short names, where they make sense for that ecosy
 | ----------- | ---------------------------------- |
 | `dev`       | Start the dev server / run the app |
 | `build`     | Compile or bundle for production   |
+| `gen`       | Run code generation                |
 | `test`      | Run the test suite                 |
 | `e2e`       | Run end-to-end tests               |
+| `bench`     | Run benchmarks                     |
 | `lint`      | Check for code issues              |
 | `fmt`       | Format code                        |
 | `typecheck` | Type-check without building        |
+| `check`     | Run the project's checks           |
 | `start`     | Start in production mode           |
 | `clean`     | Remove build artifacts             |
 | `migrate`   | Run database migrations            |
 | `seed`      | Seed the database                  |
 | `docs`      | Serve or build documentation       |
 
-samecmd also recognizes common near-misses, so `graphql:codegen`, `test:e2e`, `type-check`, `db:migrate`, and similar variants all resolve to the right canonical command automatically.
+Node and Make projects also get `storybook`, `storybook-build`, `analyze` and `depcheck` when those scripts or targets exist. samecmd also recognizes common variants of these names, so `graphql:codegen`, `test:e2e`, `type-check`, `db:migrate` and similar scripts resolve to the right command.
 
 ## Custom commands
 
@@ -192,7 +204,7 @@ If you'd rather have samecmd expose _every_ `package.json` script or Makefile ta
 samecmd config set expose_scripts true
 ```
 
-Running these custom commands/scrips will go through the same trust review before they run.
+These scripts and targets need the same approval as `samecmd.yml` commands before they run. For a Makefile, editing any recipe asks again.
 
 ## Settings
 
@@ -232,3 +244,13 @@ Ignoring a project also covers its subfolders (`src/`, `tests/`, …). A monorep
 ```
 
 Delete the stale lockfile and the warning goes away.
+
+## Uninstall
+
+No need to clone the repo:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/uninstall.sh | bash
+```
+
+This removes the shell hook, the binary and `~/.config/samecmd`, wherever samecmd was installed. If you have a clone of the repo, `make uninstall` does the same thing.

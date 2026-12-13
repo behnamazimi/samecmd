@@ -46,7 +46,7 @@ async function writeOrExit(write: () => Promise<void>): Promise<void> {
 const setupCommand = defineCommand({
   meta: {
     name: "setup",
-    description: "Set up shell integration",
+    description: "Add the samecmd hook to your zsh or bash rc file",
   },
   async run() {
     await runSetup();
@@ -343,7 +343,7 @@ const trustCommand = defineCommand({
 const distrustCommand = defineCommand({
   meta: {
     name: "distrust",
-    description: "Mark this project's samecmd.yml and custom scripts as reviewed-and-declined",
+    description: "Refuse this project's samecmd.yml and custom scripts, and stop asking",
   },
   async run() {
     const { distrustConfig } = await import("./config/trust");
@@ -371,7 +371,7 @@ const main = defineCommand({
   meta: {
     name: "samecmd",
     version: getVersion(),
-    description: "Universal per-project terminal commands",
+    description: "Same commands (dev, test, build, …) in every project, whatever the stack",
   },
   subCommands: {
     setup: setupCommand,

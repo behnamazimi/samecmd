@@ -6,6 +6,7 @@ import {
   formatTrustWarning,
   setWriter,
   type Writer,
+  formatRunHeader,
 } from "./cli-ui";
 import type { ResolvedCommand } from "./project/resolve";
 import type { EvaluatedTrustSource } from "./trust/source";
@@ -65,6 +66,18 @@ describe("renderCommandTable", () => {
   });
 });
 
+describe("formatRunHeader", () => {
+  test("shows the resolved command", () => {
+    expect(formatRunHeader("1.0.0", "pnpm test --watch")).toContain("pnpm test --watch");
+  });
+
+  test("shows only the first line of a multi-line body", () => {
+    const header = formatRunHeader("1.0.0", "set -e\nnode migrate.js");
+    expect(header).toContain("set -e …");
+    expect(header).not.toContain("migrate.js");
+  });
+});
+
 describe("formatTrustWarning", () => {
   function makeSource(label: string): EvaluatedTrustSource {
     return {
@@ -78,19 +91,19 @@ describe("formatTrustWarning", () => {
     };
   }
 
-  test("pluralizes 'isn't' for one affected source", () => {
+  test("names one affected source", () => {
     const warning = formatTrustWarning({
       configSource: makeSource("samecmd.yml"),
       scriptsSource: null,
     });
-    expect(warning).toContain("isn't trusted yet");
+    expect(warning).toContain("Commands from samecmd.yml aren't trusted yet");
   });
 
-  test("pluralizes 'aren't' for two affected sources", () => {
+  test("names both affected sources", () => {
     const warning = formatTrustWarning({
       configSource: makeSource("samecmd.yml"),
       scriptsSource: makeSource("package.json"),
     });
-    expect(warning).toContain("aren't trusted yet");
+    expect(warning).toContain("Commands from samecmd.yml and package.json aren't trusted yet");
   });
 });

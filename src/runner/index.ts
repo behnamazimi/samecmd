@@ -112,7 +112,7 @@ export async function runCommand(
     return 1;
   }
 
-  log.line(formatRunHeader(getVersion(), commandName));
+  log.line(formatRunHeader(getVersion(), invocation.display));
 
   if (Bun.env.SAMECMD_DEBUG) {
     log.line(`[samecmd] Project root: ${context.projectRoot}`);
