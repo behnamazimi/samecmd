@@ -1,5 +1,5 @@
 import { getTrustState, trustConfig, type TrustState } from "../config/trust";
-import { DANGEROUS_BUILTINS } from "../constants";
+import { DANGEROUS_BUILTINS, RESERVED_NAME_PREFIX } from "../constants";
 import { formatWarning, err, log } from "../cli-ui";
 
 export interface TrustSourceEntry {
@@ -73,7 +73,10 @@ export async function evaluateTrustSource(spec: TrustSourceSpec): Promise<Evalua
   const skipped: Array<{ name: string; warning: string }> = [];
 
   for (const entry of spec.entries) {
-    if (DANGEROUS_BUILTINS.has(entry.name)) {
+    if (
+      DANGEROUS_BUILTINS.has(entry.name) ||
+      entry.name.toLowerCase().startsWith(RESERVED_NAME_PREFIX)
+    ) {
       skipped.push({ name: entry.name, warning: builtinWarning(spec.origin, entry.name) });
       continue;
     }

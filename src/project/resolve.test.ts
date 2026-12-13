@@ -150,6 +150,35 @@ describe("resolveProject", () => {
     expect(rmCmd).toBeUndefined();
   });
 
+  test("make-with-blocked-builtins: never registers samecmd, shell syntax, or builtins samecmd relies on", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/make-with-blocked-builtins");
+    const result = await resolveProject(exampleDir, {
+      includeDistrusted: true,
+      scriptsEnabled: true,
+    });
+    const names = result.commands.map((c) => c.name);
+    for (const blocked of ["eval", "exec", "source", "samecmd", "printf", "command"]) {
+      expect(names).not.toContain(blocked);
+    }
+    expect(result.configSource?.skipped.map((s) => s.name).sort()).toEqual(
+      ["command", "eval", "exec", "printf", "samecmd", "source"].sort(),
+    );
+    // `help` is a builtin too, but safe to register behind activate's guard.
+    expect(names).toContain("help");
+    expect(names).toContain("deploy");
+  });
+
+  test("rejects names using samecmd's own _samecmd prefix", async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), "samecmd-prefix-"));
+    await Bun.write(
+      resolve(dir, "package.json"),
+      JSON.stringify({ scripts: { _samecmd_hook: "x" } }),
+    );
+    const result = await resolveProject(dir, { scriptsEnabled: true, includeDistrusted: true });
+    expect(result.commands.find((c) => c.name === "_samecmd_hook")).toBeUndefined();
+    await rm(dir, { recursive: true, force: true });
+  });
+
   describe("custom commands from project scripts", () => {
     let dir: string;
 

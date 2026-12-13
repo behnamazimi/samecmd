@@ -82,6 +82,8 @@ Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → 
 - **bash**: uses `PROMPT_COMMAND` — fires on every prompt. Guarded with `$_SAMECMD_LAST_DIR` to skip if `$PWD` unchanged.
 - `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.
 - Unregistration uses `unfunction $cmd 2>/dev/null || unset -f $cmd 2>/dev/null` so it works in both zsh (has `unfunction`) and bash (only has `unset -f`).
+- Generated functions call `command samecmd run <name> -- "$@"` so a function can never resolve back to itself.
+- A command whose name is also a shell builtin (`SHELL_BUILTINS` in `constants.ts`, e.g. `test`, `help`) is wrapped in a guard (`functionDefinition` in `activate.ts`): it runs samecmd only when typed at the prompt (zsh `ZSH_EVAL_CONTEXT == toplevel:shfunc`, bash `${#FUNCNAME[@]} -eq 1`); calls from functions, rc files and sourced scripts fall through to the real builtin.
 
 ## User-facing CLI
 
@@ -153,13 +155,13 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`).
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin).
 
 ## Constraints
 
 - Runtime: **Bun only** (`Bun.file`, `Bun.YAML`, `Bun.spawn`, `Bun.which`). Not Node-compatible.
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
-- `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, …) are blocked from being registered as command names.
+- `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
 - `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.
