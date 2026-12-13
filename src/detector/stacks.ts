@@ -172,13 +172,12 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
     name: "Python/uv",
     indicator: "uv.lock",
     priority: 8,
+    // No dev/start: a bare `uv run` needs a command, and there's no common one to default to.
     commands: {
-      dev: "uv run",
       build: "uv build",
       test: "uv run pytest",
       lint: "uv run ruff check .",
       fmt: "uv run ruff format .",
-      start: "uv run",
       clean: "rm -rf dist build *.egg-info",
       typecheck: "uv run mypy .",
       check: "uv run ruff check .",

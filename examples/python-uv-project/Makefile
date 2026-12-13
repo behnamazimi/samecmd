@@ -1,5 +1,8 @@
 .PHONY: dev build test lint fmt typecheck clean
 
+# uv has no generic dev command, so samecmd ships no `dev` default for uv:
+# projects define it here (or in samecmd.yml).
+
 dev:
 	uv run python -m app
 

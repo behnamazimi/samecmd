@@ -203,6 +203,13 @@ describe("example projects", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  test("python-uv-project: uv ships no bare `uv run` dev/start; the Makefile's dev is used", async () => {
+    expect(STACK_DEFINITIONS["python-uv"].commands.dev).toBeUndefined();
+    expect(STACK_DEFINITIONS["python-uv"].commands.start).toBeUndefined();
+    const result = await detectProject(resolve(__dirname, "../../examples/python-uv-project"));
+    expect(result.commands.find((c) => c.name === "dev")?.cmd).toBe("make dev");
+  });
+
   test("make-gnumakefile: GNUmakefile, multi-target lines and double-colon rules", async () => {
     const result = await detectProject(resolve(__dirname, "../../examples/make-gnumakefile"));
     expect(result.detectedStack).toBe("make");
