@@ -3,7 +3,14 @@ import { lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setWriter, type Writer } from "../cli-ui";
-import { assetName, compareVersions, parseChecksums, runUpgrade, type UpgradeDeps } from "./index";
+import {
+  assetName,
+  compareVersions,
+  LATEST_API,
+  parseChecksums,
+  runUpgrade,
+  type UpgradeDeps,
+} from "./index";
 
 const RELEASES = "https://github.com/behnamazimi/samecmd/releases";
 const ASSET = "samecmd-darwin-arm64";
@@ -13,9 +20,17 @@ function sha256(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
-/** A fake GitHub: `routes` maps a URL to a response; anything else is a 404. */
+/** A fake GitHub: `routes` maps a URL (query string ignored) to a response; anything else is a 404. */
 function fakeFetch(routes: Record<string, () => Response>): UpgradeDeps["fetch"] {
-  return async (url) => (routes[url] ? routes[url]!() : new Response("not found", { status: 404 }));
+  return async (url) => {
+    const route = routes[url.split("?")[0]!];
+    return route ? route() : new Response("not found", { status: 404 });
+  };
+}
+
+function redirectTo(version: string): () => Response {
+  return () =>
+    new Response(null, { status: 302, headers: { location: `${RELEASES}/tag/v${version}` } });
 }
 
 function release(
@@ -24,8 +39,8 @@ function release(
   binary = NEW_BINARY,
 ): Record<string, () => Response> {
   return {
-    [`${RELEASES}/latest`]: () =>
-      new Response(null, { status: 302, headers: { location: `${RELEASES}/tag/v${version}` } }),
+    [LATEST_API]: () => Response.json({ tag_name: `v${version}` }),
+    [`${RELEASES}/latest`]: redirectTo(version),
     [`${RELEASES}/download/v${version}/SHA256SUMS`]: () => new Response(sums),
     [`${RELEASES}/download/v${version}/${ASSET}`]: () => new Response(binary),
   };
@@ -96,7 +111,7 @@ describe("runUpgrade", () => {
       undefined,
       deps({
         fetch: async (url, init) => {
-          if (!url.endsWith("/latest")) downloads++;
+          if (url.includes("/download/")) downloads++;
           return fakeFetch(routes)(url, init);
         },
       }),
@@ -104,6 +119,46 @@ describe("runUpgrade", () => {
     expect(code).toBe(0);
     expect(downloads).toBe(0);
     expect(await Bun.file(execPath).text()).toBe("old binary v0.1.1");
+  });
+
+  test("installs the API's latest even when the web redirect is stale", async () => {
+    const routes = release("0.2.0", goodSums);
+    routes[`${RELEASES}/latest`] = redirectTo("0.1.1"); // GitHub's cached redirect lags
+    const code = await runUpgrade(undefined, deps({ fetch: fakeFetch(routes) }));
+    expect(code).toBe(0);
+    expect(await Bun.file(execPath).text()).toBe("new binary v0.2.0");
+  });
+
+  test("falls back to a cache-busted redirect when the API is rate limited", async () => {
+    const routes = release("0.2.0", goodSums);
+    routes[LATEST_API] = () => new Response("rate limited", { status: 403 });
+    const urls: string[] = [];
+    const code = await runUpgrade(
+      undefined,
+      deps({
+        fetch: async (url, init) => {
+          urls.push(url);
+          return fakeFetch(routes)(url, init);
+        },
+      }),
+    );
+    expect(code).toBe(0);
+    expect(await Bun.file(execPath).text()).toBe("new binary v0.2.0");
+    expect(urls.some((u) => /\/releases\/latest\?t=\d+$/.test(u))).toBe(true);
+  });
+
+  test("falls back to the redirect when the API is unreachable", async () => {
+    const routes = release("0.2.0", goodSums);
+    const code = await runUpgrade(
+      undefined,
+      deps({
+        fetch: async (url, init) => {
+          if (url === LATEST_API) throw new TypeError("Unable to connect");
+          return fakeFetch(routes)(url, init);
+        },
+      }),
+    );
+    expect(code).toBe(0);
   });
 
   test("installs a pinned version, even an older one", async () => {

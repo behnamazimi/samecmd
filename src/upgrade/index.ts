@@ -67,10 +67,27 @@ export function parseChecksums(text: string): Map<string, string> {
   return sums;
 }
 
+export const LATEST_API = "https://api.github.com/repos/behnamazimi/samecmd/releases/latest";
+
 async function latestVersion(deps: UpgradeDeps): Promise<string> {
-  // /releases/latest redirects to /releases/tag/vX.Y.Z; reading the redirect avoids
-  // the REST API's 60-requests-an-hour limit for anonymous callers.
-  const res = await deps.fetch(`${RELEASES}/latest`, { redirect: "manual" });
+  // The REST API is current within a minute of a release, but allows 60 anonymous
+  // requests an hour per IP; past that (or offline), fall back to the web redirect.
+  try {
+    const res = await deps.fetch(LATEST_API, {
+      headers: { accept: "application/vnd.github+json" },
+    });
+    if (res.ok) {
+      const tag = ((await res.json()) as { tag_name?: unknown }).tag_name;
+      const version = typeof tag === "string" ? tag.match(/^v(\d+\.\d+\.\d+)$/)?.[1] : undefined;
+      if (version) return version;
+    }
+  } catch {
+    // fall through to the redirect
+  }
+
+  // /releases/latest redirects to /releases/tag/vX.Y.Z. GitHub caches that redirect
+  // per URL for a long time after a release, so a unique query string bypasses it.
+  const res = await deps.fetch(`${RELEASES}/latest?t=${Date.now()}`, { redirect: "manual" });
   const version = res.headers.get("location")?.match(/\/tag\/v([^/]+)$/)?.[1];
   if (!version) throw new UpgradeError("Couldn't find the latest samecmd release on GitHub.");
   return version;
