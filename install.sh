@@ -113,15 +113,33 @@ chmod +x "$INSTALL_DIR/${BINARY_NAME}"
 
 info "${GREEN}✓ Installed samecmd to ${INSTALL_DIR}/${BINARY_NAME}${RESET}"
 info ""
-info "${YELLOW}Next steps:${RESET}"
+# Same files and marker `samecmd setup` / `samecmd teardown` use (src/shell/setup.ts).
+HOOK_FILE=""
+for rc in .zshrc .bashrc .bash_profile .bash_login .profile; do
+	if [ -f "$HOME/$rc" ] && grep -q "samecmd init" "$HOME/$rc" 2>/dev/null; then
+		HOOK_FILE="~/$rc"
+		break
+	fi
+done
 
+NEEDS_PATH=true
 case ":${PATH}:" in
-*":${INSTALL_DIR}:"*) ;;
-*)
-	info "  • Add ${INSTALL_DIR} to your PATH:"
-	info "    ${DIM}export PATH=\"${INSTALL_DIR}:\$PATH\"${RESET}"
-	;;
+*":${INSTALL_DIR}:"*) NEEDS_PATH=false ;;
 esac
 
-info "  • Run: ${GREEN}samecmd setup${RESET}"
-info "  • Then open a new terminal, cd into a project, and run: ${GREEN}samecmd list${RESET}"
+if [ -n "$HOOK_FILE" ] && [ "$NEEDS_PATH" = false ]; then
+	info "Shell hook already set up in ${HOOK_FILE}. Open a new terminal to use this version."
+	exit 0
+fi
+
+info "${YELLOW}Next steps:${RESET}"
+if [ "$NEEDS_PATH" = true ]; then
+	info "  • Add ${INSTALL_DIR} to your PATH:"
+	info "    ${DIM}export PATH=\"${INSTALL_DIR}:\$PATH\"${RESET}"
+fi
+if [ -n "$HOOK_FILE" ]; then
+	info "  • Shell hook already set up in ${HOOK_FILE}, so skip samecmd setup."
+else
+	info "  • Run: ${GREEN}samecmd setup${RESET}"
+	info "  • Then open a new terminal, cd into a project, and run: ${GREEN}samecmd list${RESET}"
+fi
