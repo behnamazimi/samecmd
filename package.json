@@ -1,6 +1,6 @@
 {
   "name": "samecmd",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Same short commands (dev, test, build, fmt) in every project: detects pnpm, cargo, make, go, uv and more when you cd in",
   "keywords": [
     "bash",
