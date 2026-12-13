@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { runCommand } from "./index";
+import { buildInvocation, runCommand } from "./index";
 import { createFakeExecutor } from "./executor.fake";
 import { setWriter } from "../cli-ui";
 import { getTrustState, trustConfig } from "../config/trust";
@@ -78,5 +78,36 @@ describe("runCommand trust gating", () => {
     const exitCode = await runCommand("test", [], false, fake());
 
     expect(exitCode).toBe(0);
+  });
+});
+
+describe("buildInvocation", () => {
+  const catalog = (cmd: string) => ({ cmd, origin: "catalog" as const });
+
+  test("passes args as positional params, never as shell text", () => {
+    const inv = buildInvocation(catalog("pnpm run lint"), [
+      "a b",
+      "$(echo PWNED)",
+      "x;echo INJECTED",
+    ]);
+    expect(inv.script).toBe('pnpm run lint "$@"');
+    expect(inv.args).toEqual(["a b", "$(echo PWNED)", "x;echo INJECTED"]);
+    expect(inv.display).toBe("pnpm run lint 'a b' '$(echo PWNED)' 'x;echo INJECTED'");
+  });
+
+  test("args survive sh -c literally", async () => {
+    const inv = buildInvocation(catalog("printf '%s|'"), [
+      "a b",
+      "$(echo PWNED)",
+      "x;echo INJECTED",
+    ]);
+    const proc = Bun.spawn(["sh", "-c", inv.script, "sh", ...inv.args], { stdout: "pipe" });
+    expect(await new Response(proc.stdout).text()).toBe("a b|$(echo PWNED)|x;echo INJECTED|");
+  });
+
+  test("a body that places $@ itself doesn't get args appended twice", () => {
+    const inv = buildInvocation({ cmd: 'echo start "$@"', origin: "config" }, ["x"]);
+    expect(inv.script).toBe('echo start "$@"');
+    expect(inv.args).toEqual(["x"]);
   });
 });

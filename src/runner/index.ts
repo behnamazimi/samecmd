@@ -27,6 +27,30 @@ async function ensureSourceTrustedForRun(
   });
 }
 
+/** A body that references its own args ($@, $*, $1…$9) places them itself instead of having them appended. */
+const PLACES_OWN_ARGS = /\$\{?[@*1-9]/;
+
+function shellQuote(arg: string): string {
+  return /^[A-Za-z0-9_/.,:=+@%-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Builds the `sh -c` script plus its positional args. User args are never spliced
+ * into the script text, so quoting, `$(…)` and `;` reach the tool as literal strings.
+ */
+export function buildInvocation(
+  command: Pick<ResolvedCommand, "cmd" | "origin">,
+  userArgs: string[],
+): { script: string; args: string[]; display: string } {
+  const cmd = command.cmd.trimEnd();
+  const args = userArgs;
+  const quoted = args.map(shellQuote).join(" ");
+
+  if (args.length === 0) return { script: cmd, args, display: cmd };
+  if (PLACES_OWN_ARGS.test(cmd)) return { script: cmd, args, display: `${cmd}  # args: ${quoted}` };
+  return { script: `${cmd} "$@"`, args, display: `${cmd} ${quoted}` };
+}
+
 export async function runCommand(
   commandName: string,
   args: string[],
@@ -54,10 +78,10 @@ export async function runCommand(
     return 1;
   }
 
-  const fullCommand = args.length > 0 ? `${command.cmd} ${args.join(" ")}` : command.cmd;
+  const invocation = buildInvocation(command, args);
 
   if (dryRun) {
-    output(fullCommand);
+    output(invocation.display);
     return 0;
   }
 
@@ -71,10 +95,10 @@ export async function runCommand(
     log.line(`[samecmd] Project root: ${context.projectRoot}`);
     log.line(`[samecmd] Stack: ${context.stackName || "unknown"}`);
     log.line(`[samecmd] Indicator: ${context.indicator || "unknown"}`);
-    log.line(`[samecmd] Executing: ${fullCommand}`);
+    log.line(`[samecmd] Executing: ${invocation.display}`);
   }
 
-  const proc = executor.spawn(fullCommand, { cwd: context.projectRoot });
+  const proc = executor.spawn(invocation.script, invocation.args, { cwd: context.projectRoot });
 
   const onSigint = () => proc.kill();
   process.on("SIGINT", onSigint);
