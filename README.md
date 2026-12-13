@@ -193,15 +193,14 @@ Anything here overrides the common command of the same name; new names are added
 > ```bash
 > samecmd trust        # review and approve everything in the current project
 > samecmd trust --yes  # approve without the interactive prompt
-> samecmd distrust      # stop trusting: its commands are refused, and samecmd stops asking
 > ```
 >
-> Editing the file (e.g. after a `git pull`) re-triggers the prompt. Records live in `~/.config/samecmd/trust.json`; common commands like `npm test` or `cargo build` are never gated.
+> At the prompt, answer **never** to refuse that repo's commands without being asked again; `samecmd trust` undoes it. Editing the file (e.g. after a `git pull`) re-triggers the prompt. Records live in `~/.config/samecmd/trust.json`; common commands like `npm test` or `cargo build` are never gated.
 
 If you'd rather have samecmd expose _every_ `package.json` script or Makefile target — not just the canonical set — turn on `expose_scripts`:
 
 ```bash
-samecmd config set expose_scripts true
+samecmd config expose_scripts true
 ```
 
 These scripts and targets need the same approval as `samecmd.yml` commands before they run. For a Makefile, editing any recipe asks again.
@@ -209,17 +208,19 @@ These scripts and targets need the same approval as `samecmd.yml` commands befor
 ## Settings
 
 ```bash
-samecmd config list                         # show all settings
-samecmd config get disabled                 # read a single setting
-samecmd config set list_on_enter true       # print commands on every cd
-samecmd config set disabled true            # pause samecmd without touching your shell config
+samecmd config                      # show all settings
+samecmd config list_on_enter        # read one
+samecmd config list_on_enter true   # change one
+samecmd config enabled false        # turn samecmd off without touching your shell config
 ```
 
-| Setting          | Default | What it does                                                                   |
-| ---------------- | ------- | ------------------------------------------------------------------------------ |
-| `disabled`       | `false` | **Kill switch** — disables samecmd entirely without touching your shell config |
-| `list_on_enter`  | `false` | Print available commands whenever you enter a project                          |
-| `expose_scripts` | `false` | Expose scripts/targets outside the canonical set                               |
+Changes take effect in your current shell right away.
+
+| Setting          | Default | What it does                                                         |
+| ---------------- | ------- | -------------------------------------------------------------------- |
+| `enabled`        | `true`  | **Kill switch** — `false` turns samecmd off without touching your rc |
+| `list_on_enter`  | `false` | Print available commands whenever you enter a project                |
+| `expose_scripts` | `false` | Expose scripts/targets outside the canonical set                     |
 
 Some directories — a monorepo root, a scratch folder, home itself — shouldn't activate samecmd even if they look like a project:
 

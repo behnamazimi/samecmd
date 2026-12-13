@@ -29,9 +29,9 @@ than re-deriving `resolveProject`'s options inline.
 
 ## Trust model (`samecmd.yml`)
 
-- `config/trust.ts` stores a `path → { status, hash }` map (SHA-256 of file content) in `trust.json`. States: `distrusted` (no record), `trusted` (hash matches), `changed` (hash differs since trusted), `blocked` (explicit `samecmd distrust`).
+- `config/trust.ts` stores a `path → { status, hash }` map (SHA-256 of file content) in `trust.json`. States: `distrusted` (no record), `trusted` (hash matches), `changed` (hash differs since trusted), `blocked` (answered "never" at the trust prompt; `samecmd trust` undoes it).
 - `trust/source.ts::evaluateTrustSource` is the shared gate for both samecmd.yml and exposed scripts: computes trust state, then partitions candidate commands into `accepted`/`skipped` (dangerous builtin, invalid name).
-- `promptTrustAndPersist` blocks `samecmd run` behind a `confirm()` prompt when untrusted or changed; a `blocked` source is refused without prompting, and `activate` doesn't nudge about it. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
+- `promptTrustAndPersist` blocks `samecmd run` behind a yes / no / never `prompt()` when untrusted or changed (never records `blocked`); a `blocked` source is refused without prompting, and `activate` doesn't nudge about it. `resolveProject`'s `includeDistrusted` option lets `list`/`why`/`activate` still see distrusted commands (flagged, not hidden) since they don't execute anything.
 
 ## Custom project scripts (`expose_scripts`)
 
@@ -84,22 +84,22 @@ Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → 
 - `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.
 - Unregistration uses `unfunction $cmd 2>/dev/null || unset -f $cmd 2>/dev/null` so it works in both zsh (has `unfunction`) and bash (only has `unset -f`).
 - Generated functions call `command samecmd run <name> -- "$@"` so a function can never resolve back to itself.
+- `init` also defines a `samecmd` shell function that re-runs `activate` after `config <key> <value>`, `ignore add/remove` and `trust`, so changes apply without a `cd` (`RELOAD_WRAPPER` in `init.ts`).
 - A command whose name is also a shell builtin (`SHELL_BUILTINS` in `constants.ts`, e.g. `test`, `help`) is wrapped in a guard (`functionDefinition` in `activate.ts`): it runs samecmd only when typed at the prompt (zsh `ZSH_EVAL_CONTEXT == toplevel:shfunc`, bash `${#FUNCNAME[@]} -eq 1`); calls from functions, rc files and sourced scripts fall through to the real builtin.
 
 ## User-facing CLI
 
-Eight subcommands appear in `samecmd --help`:
+Seven subcommands appear in `samecmd --help`:
 
-| Command    | What it does                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- |
-| `setup`    | Writes `eval "$(samecmd init <shell>)"` to the user's rc file (idempotent)                                       |
-| `list`     | Print available commands in the current directory                                                                |
-| `why`      | Explain which indicators were found and how commands were resolved                                               |
-| `trust`    | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
-| `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — refuse them and stop asking                    |
-| `config`   | Manage `~/.config/samecmd/config.yml` (get / set / list)                                                         |
-| `ignore`   | Manage the directory ignore list (add / remove / list)                                                           |
-| `upgrade`  | Replace the installed binary with a GitHub release (latest or pinned), verified against its `SHA256SUMS`         |
+| Command   | What it does                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `setup`   | Writes `eval "$(samecmd init <shell>)"` to the user's rc file (idempotent)                                       |
+| `list`    | Print available commands in the current directory                                                                |
+| `why`     | Explain which indicators were found and how commands were resolved                                               |
+| `trust`   | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
+| `config`  | Show all settings (bare), read one (`config <key>`) or change one (`config <key> <value>`)                       |
+| `ignore`  | Manage the directory ignore list (add / remove / list)                                                           |
+| `upgrade` | Replace the installed binary with a GitHub release (latest or pinned), verified against its `SHA256SUMS`         |
 
 Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInternalCommand(process.argv)` before citty runs — they never appear in help output.
 
@@ -113,14 +113,14 @@ Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInt
 ## User config (`~/.config/samecmd/config.yml`)
 
 ```yaml
-disabled: false # kill switch — deactivates without touching shell config
+enabled: true # kill switch — false deactivates without touching shell config
 list_on_enter: false # print samecmd list on every cd into a project
 expose_scripts: false # also expose package.json/Makefile entries outside COMMAND_CATALOG
 ignored_dirs:
   - /Users/me/scratch # matches this dir, or any dir whose project root is this dir
 ```
 
-Boolean keys managed via `samecmd config get/set/list`. Directory ignore list managed via `samecmd ignore add/remove/list`.
+Boolean keys managed via `samecmd config [<key> [<value>]]`. Directory ignore list managed via `samecmd ignore add/remove/list`.
 
 ## samecmd.yml (project-level)
 

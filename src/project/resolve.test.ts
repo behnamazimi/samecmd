@@ -101,7 +101,7 @@ describe("resolveProject", () => {
     const configPath = resolve(exampleDir, "samecmd.yml");
     await distrustConfig(configPath);
 
-    // `distrust` records a reviewed "no" — it doesn't hide the commands. They're
+    // "never" records a reviewed "no" — it doesn't hide the commands. They're
     // still listed/registered (flagged as distrusted) and gated at run time.
     const result = await resolveProject(exampleDir, { includeDistrusted: true });
 

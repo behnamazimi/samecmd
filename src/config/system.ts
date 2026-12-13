@@ -5,24 +5,24 @@ import { log } from "../cli-ui";
 
 export interface SystemConfig {
   list_on_enter?: boolean;
-  disabled?: boolean;
+  enabled?: boolean;
   expose_scripts?: boolean;
   ignored_dirs?: string[];
 }
 
-export type SystemConfigKey = "list_on_enter" | "disabled" | "expose_scripts";
+export type SystemConfigKey = "enabled" | "list_on_enter" | "expose_scripts";
 
 export const SYSTEM_CONFIG_SCHEMA: Record<
   SystemConfigKey,
   { description: string; type: "boolean"; default: boolean }
 > = {
+  enabled: {
+    description: "Turn samecmd off without touching your shell config",
+    type: "boolean",
+    default: true,
+  },
   list_on_enter: {
     description: "Print available commands when entering a project (cd or new terminal)",
-    type: "boolean",
-    default: false,
-  },
-  disabled: {
-    description: "Disable samecmd entirely without removing the shell hook",
     type: "boolean",
     default: false,
   },
@@ -98,7 +98,7 @@ export async function loadSystemConfig(): Promise<SystemConfig> {
     if (dropped.length > 0) {
       log.warn(
         `ignoring invalid value(s) in ${getSystemConfigPath()}: ${dropped.join(", ")}`,
-        "Fix them with 'samecmd config set' / 'samecmd ignore', or edit the file.",
+        "Fix them with 'samecmd config <key> <value>' / 'samecmd ignore', or edit the file.",
       );
     }
     return config;

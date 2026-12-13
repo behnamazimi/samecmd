@@ -1,5 +1,18 @@
 export type ShellType = "zsh" | "bash";
 
+// Re-activate after a command that changes settings or trust, so the change shows in
+// this shell now instead of on the next cd. _SAMECMD_STARTUP keeps list_on_enter quiet.
+const RELOAD_WRAPPER = `function samecmd() {
+  command samecmd "$@"
+  local _samecmd_status=$?
+  case "$1" in
+    config) [ $# -ge 3 ] && eval "$(_SAMECMD_STARTUP=1 command samecmd activate)" ;;
+    ignore) { [ "$2" = add ] || [ "$2" = remove ]; } && eval "$(_SAMECMD_STARTUP=1 command samecmd activate)" ;;
+    trust) eval "$(_SAMECMD_STARTUP=1 command samecmd activate)" ;;
+  esac
+  return $_samecmd_status
+}`;
+
 export function generateInitScript(shell: ShellType): string {
   switch (shell) {
     case "zsh":
@@ -19,6 +32,8 @@ add-zsh-hook chpwd _samecmd_hook
 function _samecmd_hook() {
   eval "$(samecmd activate)"
 }
+
+${RELOAD_WRAPPER}
 
 alias same=samecmd
 
@@ -54,6 +69,8 @@ function _samecmd_hook() {
 
 # Trigger on every prompt (bash doesn't have a native chpwd hook)
 PROMPT_COMMAND="_samecmd_hook\${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+
+${RELOAD_WRAPPER}
 
 alias same=samecmd
 

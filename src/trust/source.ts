@@ -1,4 +1,4 @@
-import { getTrustState, trustConfig, type TrustState } from "../config/trust";
+import { distrustConfig, getTrustState, trustConfig, type TrustState } from "../config/trust";
 import { ConfigFileError } from "../config/system";
 import { DANGEROUS_BUILTINS, RESERVED_NAME_PREFIX } from "../constants";
 import { formatWarning, err, log } from "../cli-ui";
@@ -108,7 +108,7 @@ function trustStateReason(trust: TrustState): string {
     case "changed":
       return "changed since you trusted it";
     case "blocked":
-      return "was explicitly distrusted";
+      return "was set to never run";
     default:
       return "is not trusted yet";
   }
@@ -116,9 +116,9 @@ function trustStateReason(trust: TrustState): string {
 
 /**
  * Prompts for approval (unless already trusted) before a command from this
- * source runs, then persists trust on approval. Returns true if execution may
- * proceed. A `blocked` source (`samecmd distrust`) never prompts: it is refused
- * until the user runs `samecmd trust`.
+ * source runs: yes trusts and runs, no cancels this once, never records a
+ * `blocked` decision. Returns true if execution may proceed. A `blocked` source
+ * is refused without prompting until the user runs `samecmd trust`.
  */
 export async function promptTrustAndPersist(
   source: EvaluatedTrustSource,
@@ -128,7 +128,7 @@ export async function promptTrustAndPersist(
 
   if (source.trust === "blocked") {
     log.error(
-      `'${opts.commandName}' comes from ${source.label}, which you distrusted.`,
+      `'${opts.commandName}' comes from ${source.label}, which you chose never to run.`,
       "Run 'samecmd trust' to allow it.",
     );
     return false;
@@ -156,17 +156,27 @@ export async function promptTrustAndPersist(
   log.line(err.dim(`  ${source.path}`));
   log.line();
 
-  const approved = confirm(`Trust ${subject} and run '${opts.commandName}'?`);
-  if (!approved) {
-    log.note("Cancelled. Run 'samecmd trust' when ready, or 'samecmd distrust' to stop asking.");
+  const answer = (
+    prompt(`Trust ${subject} and run '${opts.commandName}'? [y]es / [n]o / ne[v]er`) ?? ""
+  )
+    .trim()
+    .toLowerCase();
+  const never = answer === "v" || answer === "never";
+  if (answer !== "y" && answer !== "yes" && !never) {
+    log.note("Cancelled. Run 'samecmd trust' when ready.");
     return false;
   }
 
   try {
-    await trustConfig(source.path, source.content);
+    if (never) await distrustConfig(source.path);
+    else await trustConfig(source.path, source.content);
   } catch (e) {
     if (!(e instanceof ConfigFileError)) throw e;
     log.error(e.message);
+    return false;
+  }
+  if (never) {
+    log.note(`Won't ask again. Run 'samecmd trust' to allow ${subject}.`);
     return false;
   }
   log.line(err.green(`✓ Trusted ${subject}.`));

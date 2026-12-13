@@ -7,12 +7,11 @@ import { ConfigFileError, getSystemConfigDir, writeFileAtomic } from "./system";
  * - `distrusted`: no decision recorded → running a command prompts for approval.
  * - `trusted`:   approved, and the file is unchanged since → commands are applied.
  * - `changed`:   was trusted, but the file content differs now → re-approval required.
- * - `blocked`:   the user ran `distrust` (reviewed and declined) → commands are still
+ * - `blocked`:   the user answered "never" at the prompt → commands are still
  *                listed/registered (flagged as distrusted), but `run` refuses them
  *                without prompting, and activate stops nudging about them.
  *
- * `trust` and `distrust` toggle between `trusted` and `blocked`; either one can be
- * flipped by running the other. Only samecmd.yml-sourced commands are gated —
+ * `samecmd trust` flips `blocked` back to `trusted`. Only samecmd.yml-sourced commands are gated —
  * common commands (npm/cargo/make passthroughs) are always safe.
  */
 export type TrustState = "trusted" | "distrusted" | "changed" | "blocked";
@@ -93,7 +92,7 @@ export async function trustConfig(configPath: string, content: string): Promise<
 }
 
 /**
- * Distrust (`samecmd distrust`): record a persistent "no" so this config's commands
+ * "Never" at the trust prompt: record a persistent "no" so this config's commands
  * are ignored and the user is never prompted for it again. Flipped by `trustConfig`.
  */
 export async function distrustConfig(configPath: string): Promise<void> {

@@ -24,7 +24,7 @@ export async function generateActivateScript(startup = false): Promise<string> {
   // (via log) so it reaches the terminal without being eval'd as shell code — the
   // generated script is the stdout payload.
   if (
-    !systemConfig.disabled &&
+    systemConfig.enabled !== false &&
     !ignored &&
     context.projectRoot &&
     context.configSource &&
@@ -38,7 +38,12 @@ export async function generateActivateScript(startup = false): Promise<string> {
     );
   }
 
-  if (systemConfig.disabled || ignored || !context.projectRoot || context.commands.length === 0) {
+  if (
+    systemConfig.enabled === false ||
+    ignored ||
+    !context.projectRoot ||
+    context.commands.length === 0
+  ) {
     return generateDeactivateScript();
   }
 
@@ -56,7 +61,7 @@ export async function generateActivateScript(startup = false): Promise<string> {
   if (systemConfig.list_on_enter && !startup) {
     lines.push("samecmd list");
     lines.push(
-      `echo "\\033[2m  run 'samecmd config set list_on_enter false' to turn this output off\\033[0m"`,
+      `echo "\\033[2m  run 'samecmd config list_on_enter false' to turn this output off\\033[0m"`,
     );
   }
 

@@ -55,7 +55,7 @@ describe("system config", () => {
 
     expect(await loadSystemConfig()).toEqual({});
     expect(stderr).toContain("not valid YAML");
-    await expect(setSystemConfigKey("disabled", true)).rejects.toBeInstanceOf(ConfigFileError);
+    await expect(setSystemConfigKey("enabled", false)).rejects.toBeInstanceOf(ConfigFileError);
     await expect(addIgnoredDir("/x")).rejects.toBeInstanceOf(ConfigFileError);
     expect(await Bun.file(getSystemConfigPath()).text()).toBe(broken);
   });
@@ -63,15 +63,15 @@ describe("system config", () => {
   test("wrongly typed values are dropped with a warning", async () => {
     await Bun.write(
       getSystemConfigPath(),
-      'disabled: "yes"\nlist_on_enter: true\nignored_dirs:\n  - /ok\n  - { /x: y }\n',
+      'enabled: "yes"\nlist_on_enter: true\nignored_dirs:\n  - /ok\n  - { /x: y }\n',
     );
     const config = await loadSystemConfig();
     expect(config).toEqual({ list_on_enter: true, ignored_dirs: ["/ok"] });
-    expect(stderr).toContain("disabled, ignored_dirs");
+    expect(stderr).toContain("enabled, ignored_dirs");
   });
 
   test("writes leave no temp file behind", async () => {
-    await setSystemConfigKey("disabled", true);
+    await setSystemConfigKey("enabled", false);
     expect(await readdir(resolve(home, "samecmd"))).toEqual(["config.yml"]);
   });
 

@@ -18,6 +18,7 @@ import {
   formatDetectionInfo,
   renderCommandTable,
   renderWhyOutput,
+  trustReason,
 } from "./cli-ui";
 import {
   loadSystemConfig,
@@ -134,84 +135,73 @@ const whyCommand = defineCommand({
   },
 });
 
-const configGetCommand = defineCommand({
-  meta: { name: "get", description: "Get a config value" },
+function isConfigKey(key: string): key is SystemConfigKey {
+  return key in SYSTEM_CONFIG_SCHEMA;
+}
+
+/** Bare `samecmd config`: every setting, plus a line for this directory only when one applies. */
+async function showConfigStatus(): Promise<void> {
+  const { context, systemConfig } = await loadProjectContext();
+  output(out.cyan(`Settings: ${getSystemConfigPath()}`));
+  output();
+  for (const [key, schema] of Object.entries(SYSTEM_CONFIG_SCHEMA) as [
+    SystemConfigKey,
+    (typeof SYSTEM_CONFIG_SCHEMA)[SystemConfigKey],
+  ][]) {
+    const value = systemConfig[key] ?? schema.default;
+    const isDefault = systemConfig[key] === undefined;
+    // Pad on the plain text: color codes would throw off padEnd.
+    const pad = " ".repeat(17 - `${value}${isDefault ? " (default)" : ""}`.length);
+    const shown = out.green(String(value)) + (isDefault ? out.dim(" (default)") : "");
+    output(`  ${key.padEnd(16)} ${shown}${pad}${out.dim(schema.description)}`);
+  }
+  output();
+  output(out.dim("  Change one: samecmd config <key> <value>"));
+
+  if (!context.projectRoot) return;
+  const here: string[] = [];
+  if (isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot)) {
+    here.push("This directory is ignored. Run: samecmd ignore remove");
+  }
+  for (const source of activeTrustSources(context)) {
+    if (source.trust !== "trusted") {
+      here.push(`${source.label} is ${trustReason(source.trust)}. Run: samecmd trust`);
+    }
+  }
+  if (here.length === 0) return;
+  output();
+  for (const line of here) output(out.yellow(`  ${line}`));
+}
+
+const configCommand = defineCommand({
+  meta: { name: "config", description: "Show or change samecmd settings" },
   args: {
-    key: { type: "positional", description: "Config key", required: true },
+    key: { type: "positional", description: "Setting to read or change", required: false },
+    value: { type: "positional", description: "New value (true or false)", required: false },
   },
   async run({ args }) {
-    const key = args.key as string;
-    if (!(key in SYSTEM_CONFIG_SCHEMA)) {
+    const key = args.key as string | undefined;
+    const value = args.value as string | undefined;
+    if (key === undefined) return showConfigStatus();
+    if (!isConfigKey(key)) {
       log.error(
-        `Unknown config key: ${key}`,
-        `Known keys: ${Object.keys(SYSTEM_CONFIG_SCHEMA).join(", ")}`,
+        `Unknown setting: ${key}`,
+        `Settings: ${Object.keys(SYSTEM_CONFIG_SCHEMA).join(", ")}`,
       );
       process.exit(1);
     }
-    const config = await loadSystemConfig();
-    const schema = SYSTEM_CONFIG_SCHEMA[key as SystemConfigKey];
-    const value = config[key as SystemConfigKey] ?? schema.default;
-    output(`${key} = ${value}`);
-  },
-});
-
-const configSetCommand = defineCommand({
-  meta: { name: "set", description: "Set a config value" },
-  args: {
-    key: { type: "positional", description: "Config key", required: true },
-    value: { type: "positional", description: "Value to set", required: true },
-  },
-  async run({ args }) {
-    const key = args.key as string;
-    const value = args.value as string;
-    if (!(key in SYSTEM_CONFIG_SCHEMA)) {
-      log.error(
-        `Unknown config key: ${key}`,
-        `Known keys: ${Object.keys(SYSTEM_CONFIG_SCHEMA).join(", ")}`,
-      );
-      process.exit(1);
+    if (value === undefined) {
+      const config = await loadSystemConfig();
+      output(String(config[key] ?? SYSTEM_CONFIG_SCHEMA[key].default));
+      return;
     }
     const parsed = parseBooleanValue(value);
     if (parsed === null) {
       log.error(`Invalid value for ${key}: ${value}`, "Use true or false.");
       process.exit(1);
     }
-    await writeOrExit(() => setSystemConfigKey(key as SystemConfigKey, parsed));
-    const config = await loadSystemConfig();
-    const resolved = config[key as SystemConfigKey];
-    log.success(`${key} = ${resolved}`);
-    if (key === "disabled" && resolved === true) {
-      log.note(
-        '  Shell functions will be removed on next cd, or run: eval "$(samecmd activate)" to apply now, or restart your shell.',
-      );
-    }
-  },
-});
-
-const configListCommand = defineCommand({
-  meta: { name: "list", description: "List all config values" },
-  async run() {
-    const config = await loadSystemConfig();
-    output(out.cyan(`Config: ${getSystemConfigPath()}`));
-    output();
-    for (const [key, schema] of Object.entries(SYSTEM_CONFIG_SCHEMA) as [
-      SystemConfigKey,
-      (typeof SYSTEM_CONFIG_SCHEMA)[SystemConfigKey],
-    ][]) {
-      const value = config[key] ?? schema.default;
-      const valueStr = out.green(String(value));
-      const defaultMark = config[key] === undefined ? out.dim(" (default)") : "";
-      output(`  ${key.padEnd(16)} ${valueStr}${defaultMark}  ${out.dim(schema.description)}`);
-    }
-  },
-});
-
-const configCommand = defineCommand({
-  meta: { name: "config", description: "Manage samecmd user configuration" },
-  subCommands: {
-    get: configGetCommand,
-    set: configSetCommand,
-    list: configListCommand,
+    await writeOrExit(() => setSystemConfigKey(key, parsed));
+    log.success(`${key} = ${parsed}`);
   },
 });
 
@@ -225,7 +215,6 @@ const ignoreAddCommand = defineCommand({
     const dir = resolvePath(args.path ?? process.cwd());
     await writeOrExit(() => addIgnoredDir(dir));
     log.success(`Ignored: ${dir}`);
-    log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
 });
 
@@ -247,7 +236,6 @@ const ignoreRemoveCommand = defineCommand({
     }
     await writeOrExit(() => removeIgnoredDir(dir));
     log.success(`Removed from ignore list: ${dir}`);
-    log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
 });
 
@@ -341,33 +329,6 @@ const trustCommand = defineCommand({
   },
 });
 
-const distrustCommand = defineCommand({
-  meta: {
-    name: "distrust",
-    description: "Refuse this project's samecmd.yml and custom scripts, and stop asking",
-  },
-  async run() {
-    const { distrustConfig } = await import("./config/trust");
-
-    const { context } = await loadProjectContext();
-
-    const sources = activeTrustSources(context);
-
-    for (const source of sources) {
-      await writeOrExit(() => distrustConfig(source.path));
-      log.success(`Distrusted: ${source.path}`);
-    }
-
-    if (sources.length === 0) {
-      log.note("No samecmd.yml or custom scripts to distrust in this project.");
-      return;
-    }
-
-    log.note("  Distrusted commands are refused without asking.");
-    log.note("  Run 'samecmd trust' to allow them again.");
-  },
-});
-
 const upgradeCommand = defineCommand({
   meta: {
     name: "upgrade",
@@ -396,7 +357,6 @@ const main = defineCommand({
     list: listCommand,
     why: whyCommand,
     trust: trustCommand,
-    distrust: distrustCommand,
     config: configCommand,
     ignore: ignoreCommand,
     upgrade: upgradeCommand,

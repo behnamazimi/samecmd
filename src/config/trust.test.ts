@@ -54,7 +54,7 @@ describe("trust store", () => {
     expect(await getTrustState(path, content + "changed")).toBe("blocked");
   });
 
-  test("trust and distrust flip each other", async () => {
+  test("trust and never (blocked) flip each other", async () => {
     await distrustConfig(path);
     expect(await getTrustState(path, content)).toBe("blocked");
 

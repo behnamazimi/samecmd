@@ -9,7 +9,7 @@ import { distrustConfig, getTrustState, trustConfig } from "../config/trust";
 
 describe("runCommand trust gating", () => {
   const originalCwd = process.cwd();
-  const originalConfirm = globalThis.confirm;
+  const originalPrompt = globalThis.prompt;
   const exampleDir = resolve(originalCwd, "examples/with-config");
   const configPath = resolve(exampleDir, "samecmd.yml");
 
@@ -29,7 +29,7 @@ describe("runCommand trust gating", () => {
   afterEach(async () => {
     restoreWriter();
     process.chdir(originalCwd);
-    globalThis.confirm = originalConfirm;
+    globalThis.prompt = originalPrompt;
     if (prevXdg === undefined) delete Bun.env["XDG_CONFIG_HOME"];
     else Bun.env["XDG_CONFIG_HOME"] = prevXdg;
     await rm(trustHome, { recursive: true, force: true });
@@ -37,9 +37,9 @@ describe("runCommand trust gating", () => {
 
   test("prompts for an untrusted samecmd.yml command and blocks on rejection", async () => {
     let promptCount = 0;
-    globalThis.confirm = () => {
+    globalThis.prompt = () => {
       promptCount++;
-      return false;
+      return "n";
     };
 
     const exitCode = await runCommand("dev", [], false, fake());
@@ -50,7 +50,7 @@ describe("runCommand trust gating", () => {
   });
 
   test("prompts and persists trust on approval, then runs the command", async () => {
-    globalThis.confirm = () => true;
+    globalThis.prompt = () => "y";
 
     const exitCode = await runCommand("dev", [], false, fake());
 
@@ -58,10 +58,21 @@ describe("runCommand trust gating", () => {
     expect(await getTrustState(configPath, await Bun.file(configPath).text())).toBe("trusted");
   });
 
+  test("answering never blocks the config, so the next run is refused without asking", async () => {
+    globalThis.prompt = () => "never";
+    expect(await runCommand("dev", [], false, fake())).toBe(1);
+    expect(await getTrustState(configPath, await Bun.file(configPath).text())).toBe("blocked");
+
+    globalThis.prompt = () => {
+      throw new Error("prompt should not be called after never");
+    };
+    expect(await runCommand("dev", [], false, fake())).toBe(1);
+  });
+
   test("with-config: a distrusted samecmd.yml command is refused without prompting", async () => {
     await distrustConfig(configPath);
-    globalThis.confirm = () => {
-      throw new Error("confirm should not be called for a distrusted config");
+    globalThis.prompt = () => {
+      throw new Error("prompt should not be called for a distrusted config");
     };
 
     expect(await runCommand("dev", [], false, fake())).toBe(1);
@@ -71,8 +82,8 @@ describe("runCommand trust gating", () => {
 
   test("does not prompt once the config is already trusted", async () => {
     await trustConfig(configPath, await Bun.file(configPath).text());
-    globalThis.confirm = () => {
-      throw new Error("confirm should not be called for an already-trusted config");
+    globalThis.prompt = () => {
+      throw new Error("prompt should not be called for an already-trusted config");
     };
 
     const exitCode = await runCommand("dev", [], false, fake());
@@ -81,8 +92,8 @@ describe("runCommand trust gating", () => {
   });
 
   test("does not prompt for a catalog-origin command", async () => {
-    globalThis.confirm = () => {
-      throw new Error("confirm should not be called for a catalog command");
+    globalThis.prompt = () => {
+      throw new Error("prompt should not be called for a catalog command");
     };
 
     // "test" isn't touched by with-config's samecmd.yml, so it stays a catalog command.

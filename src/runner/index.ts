@@ -82,8 +82,8 @@ export async function runCommand(
 ): Promise<number> {
   const { context, systemConfig } = await loadProjectContext();
 
-  if (systemConfig.disabled) {
-    log.error("samecmd is disabled.", "Run 'samecmd config set disabled false' to re-enable.");
+  if (systemConfig.enabled === false) {
+    log.error("samecmd is turned off.", "Run 'samecmd config enabled true' to turn it back on.");
     return 1;
   }
 
