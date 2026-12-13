@@ -102,8 +102,8 @@ Not sure why a command resolved the way it did? Run `samecmd why` for a full exp
 Arguments after a command pass straight through to the underlying tool:
 
 ```bash
-dev --host 0.0.0.0 --port 3000    # → pnpm run dev -- --host 0.0.0.0 --port 3000
-test --watch                       # → pnpm test -- --watch
+dev --host 0.0.0.0 --port 3000    # → pnpm run dev --host 0.0.0.0 --port 3000
+test --watch                       # → pnpm test --watch  (npm gets `npm test -- --watch`)
 build --no-cache                   # → docker compose build --no-cache
 ```
 

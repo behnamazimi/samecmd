@@ -105,6 +105,19 @@ describe("buildInvocation", () => {
     expect(await new Response(proc.stdout).text()).toBe("a b|$(echo PWNED)|x;echo INJECTED|");
   });
 
+  test("npm gets `--` before user args so it doesn't swallow flags", () => {
+    expect(buildInvocation(catalog("npm run lint"), ["--watch"]).args).toEqual(["--", "--watch"]);
+    expect(buildInvocation(catalog("npm test"), ["--", "--watch"]).args).toEqual(["--", "--watch"]);
+    expect(buildInvocation(catalog("npm test"), []).script).toBe("npm test");
+  });
+
+  test("other package managers and samecmd.yml commands get args unchanged", () => {
+    expect(buildInvocation(catalog("pnpm test"), ["--watch"]).args).toEqual(["--watch"]);
+    expect(buildInvocation({ cmd: "npm run x", origin: "config" }, ["--watch"]).args).toEqual([
+      "--watch",
+    ]);
+  });
+
   test("a body that places $@ itself doesn't get args appended twice", () => {
     const inv = buildInvocation({ cmd: 'echo start "$@"', origin: "config" }, ["x"]);
     expect(inv.script).toBe('echo start "$@"');

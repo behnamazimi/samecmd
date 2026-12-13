@@ -160,7 +160,7 @@ bun run src/cli.ts list         # run CLI from source
 - Runtime: **Bun only** (`Bun.file`, `Bun.YAML`, `Bun.spawn`, `Bun.which`). Not Node-compatible.
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
 - `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, …) are blocked from being registered as command names.
-- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. A body that references `$@`/`$1…` places the args itself.
+- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.
 - Tests use `Bun.write()` for file creation (not `node:fs` `writeFile`). `mkdtemp`, `mkdir`, `rm` from `node:fs/promises` are fine — Bun has no equivalents.

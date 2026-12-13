@@ -57,4 +57,26 @@ describe("runCommand with a fake executor", () => {
 
     expect(process.listenerCount("SIGINT")).toBe(before);
   });
+
+  test("node-npm dry run: `--` before user args, each arg shell-quoted", async () => {
+    process.chdir(resolve(originalCwd, "examples/node-npm"));
+    let stdout = "";
+    restoreWriter();
+    restoreWriter = setWriter({ writeStdout: (t) => (stdout += t), writeStderr: () => {} });
+
+    const exitCode = await runCommand("lint", ["--fix", "src/a b.ts", "$(rm -rf x)"], true);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe("npm run lint -- --fix 'src/a b.ts' '$(rm -rf x)'\n");
+  });
+
+  test("node-npm run: user args reach the executor as separate positional params", async () => {
+    process.chdir(resolve(originalCwd, "examples/node-npm"));
+    const { executor, calls } = createFakeExecutor(0);
+
+    await runCommand("lint", ["a b", "x;echo INJECTED"], false, executor);
+
+    expect(calls[0]!.command).toBe('npm run lint "$@"');
+    expect(calls[0]!.args).toEqual(["--", "a b", "x;echo INJECTED"]);
+  });
 });
