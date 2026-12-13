@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
-import { mkdir } from "node:fs/promises";
-import { getSystemConfigDir } from "./system";
+import { ConfigFileError, getSystemConfigDir, writeFileAtomic } from "./system";
 
 /**
  * Trust state for a project's samecmd.yml, keyed by absolute path.
@@ -30,27 +29,54 @@ export function hashConfigContent(content: string): string {
   return new Bun.CryptoHasher("sha256").update(content).digest("hex");
 }
 
-export async function loadTrustStore(): Promise<TrustStore> {
+/** Throws ConfigFileError when trust.json exists but can't be parsed. */
+async function readTrustStore(): Promise<TrustStore> {
   const file = Bun.file(getTrustStorePath());
   if (!(await file.exists())) return {};
+  let data: { trusted?: Record<string, TrustEntry | string> };
   try {
-    const data = (await file.json()) as { trusted?: Record<string, TrustEntry | string> };
-    const uncommon = data?.trusted ?? {};
-    // Tolerate the older shape where the value was just the hash string.
-    const store: TrustStore = {};
-    for (const [path, entry] of Object.entries(uncommon)) {
-      store[path] = typeof entry === "string" ? { status: "trusted", hash: entry } : entry;
-    }
-    return store;
+    data = (await file.json()) as typeof data;
   } catch {
-    return {};
+    throw new ConfigFileError(`${getTrustStorePath()} is not valid JSON.`);
+  }
+  const raw = data?.trusted ?? {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ConfigFileError(`${getTrustStorePath()} has an unexpected shape.`);
+  }
+  // Tolerate the older shape where the value was just the hash string.
+  const store: TrustStore = {};
+  for (const [path, entry] of Object.entries(raw)) {
+    store[path] = typeof entry === "string" ? { status: "trusted", hash: entry } : entry;
+  }
+  return store;
+}
+
+/** Lenient read: an unreadable store means nothing is trusted, which fails safe. */
+export async function loadTrustStore(): Promise<TrustStore> {
+  try {
+    return await readTrustStore();
+  } catch (e) {
+    if (e instanceof ConfigFileError) return {};
+    throw e;
   }
 }
 
-async function writeTrustStore(store: TrustStore): Promise<void> {
-  const path = getTrustStorePath();
-  await mkdir(resolve(path, ".."), { recursive: true });
-  await Bun.write(path, JSON.stringify({ version: 1, trusted: store }, null, 2) + "\n");
+/** Read-modify-write that refuses to overwrite (and so wipe) a store it couldn't parse. */
+async function updateTrustStore(update: (store: TrustStore) => void): Promise<void> {
+  let store: TrustStore;
+  try {
+    store = await readTrustStore();
+  } catch (e) {
+    if (e instanceof ConfigFileError) {
+      throw new ConfigFileError(`${e.message} Fix or delete it, then try again.`);
+    }
+    throw e;
+  }
+  update(store);
+  await writeFileAtomic(
+    getTrustStorePath(),
+    JSON.stringify({ version: 1, trusted: store }, null, 2) + "\n",
+  );
 }
 
 export async function getTrustState(configPath: string, content: string): Promise<TrustState> {
@@ -62,9 +88,9 @@ export async function getTrustState(configPath: string, content: string): Promis
 }
 
 export async function trustConfig(configPath: string, content: string): Promise<void> {
-  const store = await loadTrustStore();
-  store[configPath] = { status: "trusted", hash: hashConfigContent(content) };
-  await writeTrustStore(store);
+  await updateTrustStore((store) => {
+    store[configPath] = { status: "trusted", hash: hashConfigContent(content) };
+  });
 }
 
 /**
@@ -72,7 +98,7 @@ export async function trustConfig(configPath: string, content: string): Promise<
  * are ignored and the user is never prompted for it again. Flipped by `trustConfig`.
  */
 export async function distrustConfig(configPath: string): Promise<void> {
-  const store = await loadTrustStore();
-  store[configPath] = { status: "blocked" };
-  await writeTrustStore(store);
+  await updateTrustStore((store) => {
+    store[configPath] = { status: "blocked" };
+  });
 }

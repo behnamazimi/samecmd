@@ -155,7 +155,7 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin).
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `path with #hash` is a directory whose path needs quoting in `config.yml`.
 
 ## Constraints
 
@@ -163,6 +163,7 @@ bun run src/cli.ts list         # run CLI from source
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
 - `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
 - `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
+- `config.yml` and `trust.json` are written atomically (`writeFileAtomic`) and never rewritten after a failed parse — reads treat a broken file as defaults/untrusted and warn; writes throw `ConfigFileError`.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.
 - Tests use `Bun.write()` for file creation (not `node:fs` `writeFile`). `mkdtemp`, `mkdir`, `rm` from `node:fs/promises` are fine — Bun has no equivalents.

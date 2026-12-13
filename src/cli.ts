@@ -25,9 +25,21 @@ import {
   addIgnoredDir,
   removeIgnoredDir,
   isDirectoryIgnored,
+  ConfigFileError,
   SYSTEM_CONFIG_SCHEMA,
   type SystemConfigKey,
 } from "./config/system";
+
+/** Runs a config/trust write, turning a refused write into an error message instead of a stack trace. */
+async function writeOrExit(write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (e) {
+    if (!(e instanceof ConfigFileError)) throw e;
+    log.error(e.message);
+    process.exit(1);
+  }
+}
 
 const setupCommand = defineCommand({
   meta: {
@@ -158,7 +170,7 @@ const configSetCommand = defineCommand({
       );
       process.exit(1);
     }
-    await setSystemConfigKey(key as SystemConfigKey, value);
+    await writeOrExit(() => setSystemConfigKey(key as SystemConfigKey, value));
     const config = await loadSystemConfig();
     const resolved = config[key as SystemConfigKey];
     log.success(`${key} = ${resolved}`);
@@ -205,7 +217,7 @@ const ignoreAddCommand = defineCommand({
   async run({ args }) {
     const { resolve: resolvePath } = await import("node:path");
     const dir = resolvePath(args.path ?? process.cwd());
-    await addIgnoredDir(dir);
+    await writeOrExit(() => addIgnoredDir(dir));
     log.success(`Ignored: ${dir}`);
     log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
@@ -222,7 +234,7 @@ const ignoreRemoveCommand = defineCommand({
   async run({ args }) {
     const { resolve: resolvePath } = await import("node:path");
     const dir = resolvePath(args.path ?? process.cwd());
-    await removeIgnoredDir(dir);
+    await writeOrExit(() => removeIgnoredDir(dir));
     log.success(`Removed from ignore list: ${dir}`);
     log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
   },
@@ -312,7 +324,7 @@ const trustCommand = defineCommand({
     }
 
     for (const source of pending) {
-      await trustConfig(source.path, source.content);
+      await writeOrExit(() => trustConfig(source.path, source.content));
       log.success(`Trusted: ${source.path}`);
     }
   },
@@ -331,7 +343,7 @@ const distrustCommand = defineCommand({
     const sources = activeTrustSources(context);
 
     for (const source of sources) {
-      await distrustConfig(source.path);
+      await writeOrExit(() => distrustConfig(source.path));
       log.success(`Distrusted: ${source.path}`);
     }
 

@@ -1,4 +1,5 @@
 import { getTrustState, trustConfig, type TrustState } from "../config/trust";
+import { ConfigFileError } from "../config/system";
 import { DANGEROUS_BUILTINS, RESERVED_NAME_PREFIX } from "../constants";
 import { formatWarning, err, log } from "../cli-ui";
 
@@ -154,7 +155,13 @@ export async function promptTrustAndPersist(
     return false;
   }
 
-  await trustConfig(source.path, source.content);
+  try {
+    await trustConfig(source.path, source.content);
+  } catch (e) {
+    if (!(e instanceof ConfigFileError)) throw e;
+    log.error(e.message);
+    return false;
+  }
   log.line(err.green(`✓ Trusted ${subject}.`));
   return true;
 }

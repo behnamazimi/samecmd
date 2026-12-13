@@ -1,5 +1,6 @@
-import { resolve } from "node:path";
-import { mkdir } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { mkdir, rename } from "node:fs/promises";
+import { log } from "../cli-ui";
 
 export interface SystemConfig {
   list_on_enter?: boolean;
@@ -31,6 +32,9 @@ export const SYSTEM_CONFIG_SCHEMA: Record<
   },
 };
 
+/** A samecmd state file (config.yml, trust.json) that can't be safely rewritten. */
+export class ConfigFileError extends Error {}
+
 export function getSystemConfigDir(): string {
   const xdgConfigHome = Bun.env["XDG_CONFIG_HOME"] || resolve(Bun.env["HOME"] ?? "~", ".config");
   return resolve(xdgConfigHome, "samecmd");
@@ -40,22 +44,84 @@ export function getSystemConfigPath(): string {
   return resolve(getSystemConfigDir(), "config.yml");
 }
 
-export async function loadSystemConfig(): Promise<SystemConfig> {
+/** Write to a sibling temp file and rename over the target, so a reader never sees a torn file. */
+export async function writeFileAtomic(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  await Bun.write(tmp, content);
+  await rename(tmp, path);
+}
+
+/** Parses config.yml, keeping only well-typed values. Throws ConfigFileError if it isn't valid YAML. */
+async function readSystemConfig(): Promise<{ config: SystemConfig; dropped: string[] }> {
   const file = Bun.file(getSystemConfigPath());
+  if (!(await file.exists())) return { config: {}, dropped: [] };
 
-  if (!(await file.exists())) return {};
+  const content = await file.text();
+  if (!content.trim()) return { config: {}, dropped: [] };
 
+  let raw: unknown;
   try {
-    const content = await file.text();
-    if (!content.trim()) return {};
-    return (Bun.YAML.parse(content) as SystemConfig) ?? {};
-  } catch {
+    raw = Bun.YAML.parse(content);
+  } catch (e) {
+    throw new ConfigFileError(
+      `${getSystemConfigPath()} is not valid YAML (${e instanceof Error ? e.message : String(e)}).`,
+    );
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ConfigFileError(`${getSystemConfigPath()} must be a YAML mapping.`);
+  }
+
+  const data = raw as Record<string, unknown>;
+  const config: SystemConfig = {};
+  const dropped: string[] = [];
+  for (const key of Object.keys(SYSTEM_CONFIG_SCHEMA) as SystemConfigKey[]) {
+    if (data[key] === undefined) continue;
+    if (typeof data[key] === "boolean") config[key] = data[key];
+    else dropped.push(key);
+  }
+  if (data.ignored_dirs !== undefined) {
+    const dirs = Array.isArray(data.ignored_dirs) ? data.ignored_dirs : [];
+    config.ignored_dirs = dirs.filter((d): d is string => typeof d === "string");
+    if (config.ignored_dirs.length !== dirs.length || !Array.isArray(data.ignored_dirs)) {
+      dropped.push("ignored_dirs");
+    }
+  }
+  return { config, dropped };
+}
+
+/** Lenient read for everyday use: a broken file is reported on stderr and treated as defaults. */
+export async function loadSystemConfig(): Promise<SystemConfig> {
+  try {
+    const { config, dropped } = await readSystemConfig();
+    if (dropped.length > 0) {
+      log.warn(
+        `ignoring invalid value(s) in ${getSystemConfigPath()}: ${dropped.join(", ")}`,
+        "Fix them with 'samecmd config set' / 'samecmd ignore', or edit the file.",
+      );
+    }
+    return config;
+  } catch (e) {
+    if (!(e instanceof ConfigFileError)) throw e;
+    log.warn(`${e.message} Using defaults.`, "Fix or delete the file to clear this warning.");
     return {};
   }
 }
 
+/** Strict read before a write: never rewrite (and so wipe) a file we couldn't parse. */
+async function loadSystemConfigForWrite(): Promise<SystemConfig> {
+  try {
+    return (await readSystemConfig()).config;
+  } catch (e) {
+    if (e instanceof ConfigFileError) {
+      throw new ConfigFileError(`${e.message} Fix or delete it, then try again.`);
+    }
+    throw e;
+  }
+}
+
 export async function setSystemConfigKey(key: SystemConfigKey, rawValue: string): Promise<void> {
-  const config = await loadSystemConfig();
+  const config = await loadSystemConfigForWrite();
   const schema = SYSTEM_CONFIG_SCHEMA[key];
 
   if (schema.type === "boolean") {
@@ -65,25 +131,24 @@ export async function setSystemConfigKey(key: SystemConfigKey, rawValue: string)
   await writeSystemConfig(config);
 }
 
-async function writeSystemConfig(config: SystemConfig): Promise<void> {
-  const configPath = getSystemConfigPath();
-  await mkdir(resolve(configPath, ".."), { recursive: true });
-
+export function serializeSystemConfig(config: SystemConfig): string {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(config)) {
     if (value === undefined) continue;
     if (Array.isArray(value)) {
       if (value.length === 0) continue;
       lines.push(`${key}:`);
-      for (const item of value) {
-        lines.push(`  - ${item}`);
-      }
+      // JSON strings are valid YAML scalars, so `: `, ` #`, quotes etc. survive a round trip.
+      for (const item of value) lines.push(`  - ${JSON.stringify(item)}`);
     } else {
       lines.push(`${key}: ${value}`);
     }
   }
+  return lines.join("\n") + "\n";
+}
 
-  await Bun.write(configPath, lines.join("\n") + "\n");
+async function writeSystemConfig(config: SystemConfig): Promise<void> {
+  await writeFileAtomic(getSystemConfigPath(), serializeSystemConfig(config));
 }
 
 export function isDirectoryIgnored(dir: string, config: SystemConfig): boolean {
@@ -92,7 +157,7 @@ export function isDirectoryIgnored(dir: string, config: SystemConfig): boolean {
 }
 
 export async function addIgnoredDir(dir: string): Promise<void> {
-  const config = await loadSystemConfig();
+  const config = await loadSystemConfigForWrite();
   const existing = config.ignored_dirs ?? [];
   if (existing.includes(dir)) return;
   config.ignored_dirs = [...existing, dir];
@@ -100,7 +165,7 @@ export async function addIgnoredDir(dir: string): Promise<void> {
 }
 
 export async function removeIgnoredDir(dir: string): Promise<void> {
-  const config = await loadSystemConfig();
+  const config = await loadSystemConfigForWrite();
   const existing = config.ignored_dirs ?? [];
   config.ignored_dirs = existing.filter((d) => d !== dir);
   await writeSystemConfig(config);
