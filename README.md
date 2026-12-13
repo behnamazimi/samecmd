@@ -213,9 +213,11 @@ Some directories — a monorepo root, a scratch folder, home itself — shouldn'
 ```bash
 samecmd ignore add            # ignore the current directory
 samecmd ignore add ~/scratch  # ignore a specific path
-samecmd ignore remove         # unignore the current directory
+samecmd ignore remove         # unignore the current directory (or the ignored project you're inside)
 samecmd ignore list           # show everything ignored
 ```
+
+Ignoring a project also covers its subfolders (`src/`, `tests/`, …). A monorepo package with its own `package.json` is a project of its own, so ignoring the monorepo root leaves its packages active.
 
 ## Troubleshooting
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import {
   addIgnoredDir,
   ConfigFileError,
+  findIgnoringEntry,
   getSystemConfigPath,
   isDirectoryIgnored,
   loadSystemConfig,
@@ -78,5 +79,24 @@ describe("system config", () => {
     for (const v of ["true", "1", "yes", "on", "TRUE"]) expect(parseBooleanValue(v)).toBe(true);
     for (const v of ["false", "0", "no", "off"]) expect(parseBooleanValue(v)).toBe(false);
     for (const v of ["ture", "", "maybe"]) expect(parseBooleanValue(v)).toBeNull();
+  });
+
+  test("node-npm/src: a subfolder of an ignored project stays ignored", async () => {
+    const root = resolve(__dirname, "../../examples/node-npm");
+    await addIgnoredDir(root);
+    const config = await loadSystemConfig();
+
+    expect(isDirectoryIgnored(resolve(root, "src"), config, root)).toBe(true);
+    expect(findIgnoringEntry(resolve(root, "src"), config, root)).toBe(root);
+  });
+
+  test("examples/: ignoring a parent folder doesn't ignore a package with its own root", async () => {
+    const parent = resolve(__dirname, "../../examples");
+    const pkg = resolve(parent, "node-npm");
+    await addIgnoredDir(parent);
+    const config = await loadSystemConfig();
+
+    expect(isDirectoryIgnored(parent, config, null)).toBe(true);
+    expect(isDirectoryIgnored(pkg, config, pkg)).toBe(false);
   });
 });

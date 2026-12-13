@@ -17,7 +17,7 @@ export async function generateActivateScript(startup = false): Promise<string> {
   // execution behind a trust prompt when the file isn't trusted.
   const { context, systemConfig } = await loadProjectContext();
 
-  const ignored = isDirectoryIgnored(process.cwd(), systemConfig);
+  const ignored = isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot);
 
   // Nudge the user about a not-yet-trusted/changed samecmd.yml whenever samecmd is
   // live here (a distrusted one was already reviewed, so no nudge). Goes to stderr

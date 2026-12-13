@@ -108,7 +108,7 @@ disabled: false # kill switch — deactivates without touching shell config
 list_on_enter: false # print samecmd list on every cd into a project
 expose_scripts: false # also expose package.json/Makefile entries outside COMMAND_CATALOG
 ignored_dirs:
-  - /Users/me/scratch # exact-match ignore list; subdirs are NOT auto-ignored
+  - /Users/me/scratch # matches this dir, or any dir whose project root is this dir
 ```
 
 Boolean keys managed via `samecmd config get/set/list`. Directory ignore list managed via `samecmd ignore add/remove/list`.

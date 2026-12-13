@@ -1,5 +1,6 @@
 import { resolve, dirname } from "node:path";
 import { mkdir, rename } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { log } from "../cli-ui";
 
 export interface SystemConfig {
@@ -154,15 +155,42 @@ async function writeSystemConfig(config: SystemConfig): Promise<void> {
   await writeFileAtomic(getSystemConfigPath(), serializeSystemConfig(config));
 }
 
-export function isDirectoryIgnored(dir: string, config: SystemConfig): boolean {
-  if (!config.ignored_dirs || config.ignored_dirs.length === 0) return false;
-  return config.ignored_dirs.includes(dir);
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * The ignore-list entry covering `dir`: `dir` itself, or the project root it belongs
+ * to — so `cd src/` inside an ignored project stays ignored, while a monorepo package
+ * with its own root stays active when only the monorepo root is ignored.
+ */
+export function findIgnoringEntry(
+  dir: string,
+  config: SystemConfig,
+  projectRoot: string | null,
+): string | null {
+  if (!config.ignored_dirs || config.ignored_dirs.length === 0) return null;
+  const targets = new Set([canonicalPath(dir)]);
+  if (projectRoot) targets.add(canonicalPath(projectRoot));
+  return config.ignored_dirs.find((entry) => targets.has(canonicalPath(entry))) ?? null;
+}
+
+export function isDirectoryIgnored(
+  dir: string,
+  config: SystemConfig,
+  projectRoot: string | null = null,
+): boolean {
+  return findIgnoringEntry(dir, config, projectRoot) !== null;
 }
 
 export async function addIgnoredDir(dir: string): Promise<void> {
   const config = await loadSystemConfigForWrite();
   const existing = config.ignored_dirs ?? [];
-  if (existing.includes(dir)) return;
+  if (existing.some((d) => canonicalPath(d) === canonicalPath(dir))) return;
   config.ignored_dirs = [...existing, dir];
   await writeSystemConfig(config);
 }
@@ -170,6 +198,6 @@ export async function addIgnoredDir(dir: string): Promise<void> {
 export async function removeIgnoredDir(dir: string): Promise<void> {
   const config = await loadSystemConfigForWrite();
   const existing = config.ignored_dirs ?? [];
-  config.ignored_dirs = existing.filter((d) => d !== dir);
+  config.ignored_dirs = existing.filter((d) => canonicalPath(d) !== canonicalPath(dir));
   await writeSystemConfig(config);
 }

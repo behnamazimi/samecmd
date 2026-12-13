@@ -25,6 +25,7 @@ import {
   addIgnoredDir,
   removeIgnoredDir,
   isDirectoryIgnored,
+  findIgnoringEntry,
   parseBooleanValue,
   ConfigFileError,
   SYSTEM_CONFIG_SCHEMA,
@@ -103,7 +104,7 @@ const listCommand = defineCommand({
       return;
     }
     output(renderCommandTable(context.commands, context.configSource, context.scriptsSource));
-    if (isDirectoryIgnored(process.cwd(), systemConfig)) {
+    if (isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot)) {
       log.note("\n  This directory is ignored — commands are not active.");
       log.note('  Run: "samecmd ignore remove" to unignore this directory.');
     }
@@ -125,7 +126,7 @@ const whyCommand = defineCommand({
       return;
     }
     output(renderWhyOutput(common, context));
-    if (isDirectoryIgnored(process.cwd(), systemConfig)) {
+    if (isDirectoryIgnored(process.cwd(), systemConfig, context.projectRoot)) {
       log.note("\n  This directory is ignored — commands are not active.");
       log.note('  Run: "samecmd ignore remove" to unignore this directory.');
     }
@@ -237,7 +238,12 @@ const ignoreRemoveCommand = defineCommand({
   },
   async run({ args }) {
     const { resolve: resolvePath } = await import("node:path");
-    const dir = resolvePath(args.path ?? process.cwd());
+    let dir = resolvePath(args.path ?? process.cwd());
+    if (!args.path) {
+      // From inside an ignored project, unignore that project's root entry.
+      const config = await loadSystemConfig();
+      dir = findIgnoringEntry(dir, config, (await detectProject(dir)).projectRoot) ?? dir;
+    }
     await writeOrExit(() => removeIgnoredDir(dir));
     log.success(`Removed from ignore list: ${dir}`);
     log.note('  Run: eval "$(samecmd activate)" to apply now, or restart your shell.');
