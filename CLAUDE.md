@@ -25,7 +25,7 @@ than re-deriving `resolveProject`'s options inline.
 1. `detectProject` (`detector/index.ts`) walks up from cwd via `walkUpToFindProject` until a git boundary or a known indicator file.
 2. `findAllIndicators` collects every stack indicator present in that directory; `sortByPriority` breaks ties — first wins.
 3. One override: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
-4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition.
+4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition. Makefile targets are parsed by `parseMakefileTargets` from whichever of `GNUmakefile`/`makefile`/`Makefile` make itself would read (`readMakefile`).
 
 ## Trust model (`samecmd.yml`)
 
@@ -35,7 +35,7 @@ than re-deriving `resolveProject`'s options inline.
 
 ## Custom project scripts (`expose_scripts`)
 
-- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`getAllMakefileTargets` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
+- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`makefileTargetMap` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
 - Catalog/samecmd.yml commands win on name collision — filtered out before the trust check, so a shadowed script never shows as accepted or skipped.
 - Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/`Makefile` path, not samecmd.yml's).
 
@@ -155,7 +155,7 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `path with #hash` is a directory whose path needs quoting in `config.yml`.
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `path with #hash` is a directory whose path needs quoting in `config.yml`. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules.
 
 ## Constraints
 

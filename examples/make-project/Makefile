@@ -1,3 +1,6 @@
+# A variable assignment, not a target: `docs` must not be registered.
+docs:=./docs
+
 .PHONY: dev build test
 
 dev:

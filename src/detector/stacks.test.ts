@@ -3,7 +3,8 @@ import {
   checkPackageJsonScripts,
   checkMakefileTargets,
   getAllPackageJsonScripts,
-  getAllMakefileTargets,
+  makefileTargetMap,
+  readMakefile,
   nodeLockfileCandidates,
   COMMAND_SCRIPT_ALIASES,
   STACK_DEFINITIONS,
@@ -204,36 +205,38 @@ describe("getAllPackageJsonScripts", () => {
   });
 });
 
-describe("getAllMakefileTargets", () => {
+describe("makefileTargetMap", () => {
+  test("returns all targets, not just catalog matches", () => {
+    expect(makefileTargetMap("build:\n\techo build\n\ndeploy-staging:\n\techo deploy\n")).toEqual({
+      build: "make build",
+      "deploy-staging": "make deploy-staging",
+    });
+  });
+
+  test("excludes pattern rules, .PHONY, and := / ::= assignments", () => {
+    const text =
+      ".PHONY: build\nCFLAGS := -Wall\nVERSION ::= 1\nPORT:=80\n%.o: %.c\n\tcc -c $<\nbuild:\n\techo build\n";
+    expect(Object.keys(makefileTargetMap(text))).toEqual(["build"]);
+  });
+
+  test("splits multi-target lines and accepts double-colon rules", () => {
+    expect(Object.keys(makefileTargetMap("build test: deps\n\techo\nlint::\n\techo\n"))).toEqual([
+      "build",
+      "test",
+      "lint",
+    ]);
+  });
+});
+
+describe("readMakefile", () => {
   let dir: string;
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  test("returns all targets, not just catalog matches", async () => {
+  test("returns null when there is no Makefile", async () => {
     dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
-    await Bun.write(
-      join(dir, "Makefile"),
-      "build:\n\techo build\n\ndeploy-staging:\n\techo deploy\n",
-    );
-    const result = await getAllMakefileTargets(dir);
-    expect(result).toEqual({ build: "make build", "deploy-staging": "make deploy-staging" });
-  });
-
-  test("excludes pattern rules, .PHONY, and := assignments", async () => {
-    dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
-    await Bun.write(
-      join(dir, "Makefile"),
-      ".PHONY: build\nCFLAGS := -Wall\n%.o: %.c\n\tcc -c $<\nbuild:\n\techo build\n",
-    );
-    const result = await getAllMakefileTargets(dir);
-    expect(Object.keys(result)).toEqual(["build"]);
-  });
-
-  test("returns empty object when Makefile does not exist", async () => {
-    dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
-    const result = await getAllMakefileTargets(dir);
-    expect(result).toEqual({});
+    expect(await readMakefile(dir)).toBeNull();
   });
 });

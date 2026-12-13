@@ -117,7 +117,7 @@ build --dry-run    # → pnpm run build   (printed, not executed)
 
 | Stack         | Detected by                                      |
 | ------------- | ------------------------------------------------ |
-| Make          | `Makefile`                                       |
+| Make          | `Makefile`, `makefile`, or `GNUmakefile`         |
 | Node/pnpm     | `pnpm-lock.yaml`                                 |
 | Node/yarn     | `yarn.lock`                                      |
 | Node/bun      | `bun.lockb` or `bun.lock`                        |

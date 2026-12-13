@@ -8,7 +8,8 @@ import {
 import {
   COMMAND_CATALOG,
   getAllPackageJsonScripts,
-  getAllMakefileTargets,
+  makefileTargetMap,
+  readMakefile,
   type StackType,
 } from "../detector/stacks";
 import { formatWarning } from "../cli-ui";
@@ -178,11 +179,15 @@ export async function resolveProject(
   if (opts.scriptsEnabled && common.detectedStack) {
     const source = scriptCommandsSource(common.detectedStack);
     if (source) {
-      const sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
-      const allEntries =
-        source.pathSuffix === "package.json"
-          ? await getAllPackageJsonScripts(common.projectRoot)
-          : await getAllMakefileTargets(common.projectRoot);
+      let sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
+      let allEntries: Record<string, string>;
+      if (source.pathSuffix === "package.json") {
+        allEntries = await getAllPackageJsonScripts(common.projectRoot);
+      } else {
+        const makefile = await readMakefile(common.projectRoot);
+        if (makefile) sourcePath = makefile.path;
+        allEntries = makefile ? makefileTargetMap(makefile.text) : {};
+      }
 
       if (Object.keys(allEntries).length > 0) {
         // Commons (catalog/yml) win over same-named scripts — filtered out before the

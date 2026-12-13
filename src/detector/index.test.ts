@@ -168,4 +168,18 @@ describe("example projects", () => {
     expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("npm test");
     expect(result.commands.find((c) => c.name === "start")?.cmd).toBe("npm run preview");
   });
+
+  test("make-project: a `docs:=` variable assignment isn't mistaken for a target", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-project"));
+    expect(result.commands.map((c) => c.name)).not.toContain("docs");
+    expect(result.commands.map((c) => c.name)).toContain("test");
+  });
+
+  test("make-gnumakefile: GNUmakefile, multi-target lines and double-colon rules", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/make-gnumakefile"));
+    expect(result.detectedStack).toBe("make");
+    const names = result.commands.map((c) => c.name);
+    expect(names).toEqual(expect.arrayContaining(["build", "test", "lint", "fmt"]));
+    expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("make test");
+  });
 });
