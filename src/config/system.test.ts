@@ -8,6 +8,7 @@ import {
   getSystemConfigPath,
   isDirectoryIgnored,
   loadSystemConfig,
+  parseBooleanValue,
   setSystemConfigKey,
 } from "./system";
 import { setWriter } from "../cli-ui";
@@ -38,7 +39,7 @@ describe("system config", () => {
     const colonDir = "/projects/odd: dir";
     await addIgnoredDir(hashDir);
     await addIgnoredDir(colonDir);
-    await setSystemConfigKey("list_on_enter", "true");
+    await setSystemConfigKey("list_on_enter", true);
 
     const config = await loadSystemConfig();
     expect(config.ignored_dirs).toEqual([hashDir, colonDir]);
@@ -53,7 +54,7 @@ describe("system config", () => {
 
     expect(await loadSystemConfig()).toEqual({});
     expect(stderr).toContain("not valid YAML");
-    await expect(setSystemConfigKey("disabled", "true")).rejects.toBeInstanceOf(ConfigFileError);
+    await expect(setSystemConfigKey("disabled", true)).rejects.toBeInstanceOf(ConfigFileError);
     await expect(addIgnoredDir("/x")).rejects.toBeInstanceOf(ConfigFileError);
     expect(await Bun.file(getSystemConfigPath()).text()).toBe(broken);
   });
@@ -69,7 +70,13 @@ describe("system config", () => {
   });
 
   test("writes leave no temp file behind", async () => {
-    await setSystemConfigKey("disabled", "true");
+    await setSystemConfigKey("disabled", true);
     expect(await readdir(resolve(home, "samecmd"))).toEqual(["config.yml"]);
+  });
+
+  test("parseBooleanValue accepts true/false spellings and rejects typos", () => {
+    for (const v of ["true", "1", "yes", "on", "TRUE"]) expect(parseBooleanValue(v)).toBe(true);
+    for (const v of ["false", "0", "no", "off"]) expect(parseBooleanValue(v)).toBe(false);
+    for (const v of ["ture", "", "maybe"]) expect(parseBooleanValue(v)).toBeNull();
   });
 });

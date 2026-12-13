@@ -25,6 +25,7 @@ import {
   addIgnoredDir,
   removeIgnoredDir,
   isDirectoryIgnored,
+  parseBooleanValue,
   ConfigFileError,
   SYSTEM_CONFIG_SCHEMA,
   type SystemConfigKey,
@@ -170,7 +171,12 @@ const configSetCommand = defineCommand({
       );
       process.exit(1);
     }
-    await writeOrExit(() => setSystemConfigKey(key as SystemConfigKey, value));
+    const parsed = parseBooleanValue(value);
+    if (parsed === null) {
+      log.error(`Invalid value for ${key}: ${value}`, "Use true or false.");
+      process.exit(1);
+    }
+    await writeOrExit(() => setSystemConfigKey(key as SystemConfigKey, parsed));
     const config = await loadSystemConfig();
     const resolved = config[key as SystemConfigKey];
     log.success(`${key} = ${resolved}`);

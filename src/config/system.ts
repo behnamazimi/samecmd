@@ -120,14 +120,17 @@ async function loadSystemConfigForWrite(): Promise<SystemConfig> {
   }
 }
 
-export async function setSystemConfigKey(key: SystemConfigKey, rawValue: string): Promise<void> {
+/** Parses a boolean config value; null when it isn't one. */
+export function parseBooleanValue(raw: string): boolean | null {
+  const value = raw.trim().toLowerCase();
+  if (["true", "1", "yes", "on"].includes(value)) return true;
+  if (["false", "0", "no", "off"].includes(value)) return false;
+  return null;
+}
+
+export async function setSystemConfigKey(key: SystemConfigKey, value: boolean): Promise<void> {
   const config = await loadSystemConfigForWrite();
-  const schema = SYSTEM_CONFIG_SCHEMA[key];
-
-  if (schema.type === "boolean") {
-    config[key] = rawValue === "true" || rawValue === "1" || rawValue === "yes";
-  }
-
+  config[key] = value;
   await writeSystemConfig(config);
 }
 
