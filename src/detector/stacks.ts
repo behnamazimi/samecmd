@@ -13,6 +13,7 @@ export type StackType =
   | "python-poetry"
   | "python-hatch"
   | "python-pip"
+  | "python-pyproject"
   | "gradle"
   | "maven"
   | "docker";
@@ -262,11 +263,34 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
     },
     verifyBinary: "python3",
   },
+  "python-pyproject": {
+    name: "Python/pyproject",
+    indicator: "pyproject.toml",
+    priority: 13,
+    // Same as setup.py minus `build`: `pip install -e .` isn't a build, and backends differ.
+    commands: {
+      test: "pytest",
+      lint: "ruff check .",
+      fmt: "black .",
+      clean: "rm -rf dist build *.egg-info",
+      typecheck: "mypy .",
+      check: "ruff check .",
+    },
+    verifyBinary: "python3",
+    // Hatch projects (same indicator, priority 11) get the Hatch stack instead.
+    checkIndicator: async (dir: string) => {
+      try {
+        return !(await Bun.file(`${dir}/pyproject.toml`).text()).includes("[tool.hatch");
+      } catch {
+        return false;
+      }
+    },
+  },
   gradle: {
     name: "Gradle",
     indicator: "gradlew",
     indicatorVariants: ["build.gradle", "build.gradle.kts"],
-    priority: 13,
+    priority: 14,
     commands: {
       build: "./gradlew assemble",
       test: "./gradlew test",
@@ -280,7 +304,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   maven: {
     name: "Maven",
     indicator: "pom.xml",
-    priority: 14,
+    priority: 15,
     commands: {
       build: "mvn package -DskipTests",
       test: "mvn test",
@@ -295,7 +319,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   docker: {
     name: "Docker",
     indicator: "docker-compose.yml",
-    priority: 15,
+    priority: 16,
     commands: {
       dev: "docker compose up",
       build: "docker compose build",

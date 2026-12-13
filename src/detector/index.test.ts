@@ -203,6 +203,24 @@ describe("example projects", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  test("python-pyproject: a plain pyproject.toml is detected", async () => {
+    const exampleDir = resolve(__dirname, "../../examples/python-pyproject");
+    const result = await detectProject(exampleDir);
+    expect(result.detectedStack).toBe("python-pyproject");
+    expect(result.stackName).toBe("Python/pyproject");
+    if (result.commands.length > 0) {
+      expect(result.commands.find((c) => c.name === "test")?.cmd).toBe("pytest");
+      expect(result.commands.some((c) => c.name === "build")).toBe(false);
+    }
+  });
+
+  test("python-hatch-with-config: a Hatch pyproject.toml isn't also detected as plain pyproject", async () => {
+    const result = await detectProject(
+      resolve(__dirname, "../../examples/python-hatch-with-config"),
+    );
+    expect(result.allIndicators.map((i) => i.stack)).not.toContain("python-pyproject");
+  });
+
   test("python-uv-project: uv ships no bare `uv run` dev/start; the Makefile's dev is used", async () => {
     expect(STACK_DEFINITIONS["python-uv"].commands.dev).toBeUndefined();
     expect(STACK_DEFINITIONS["python-uv"].commands.start).toBeUndefined();

@@ -132,6 +132,7 @@ Commands always run from the project root, even when you call them from a subfol
 | Python/Poetry | `poetry.lock`                                    |
 | Python/Hatch  | `pyproject.toml` with `[tool.hatch]`             |
 | Python/pip    | `setup.py`                                       |
+| Python        | `pyproject.toml` (any other build backend)       |
 | Gradle        | `gradlew`, `build.gradle`, or `build.gradle.kts` |
 | Maven         | `pom.xml`                                        |
 | Docker        | `docker-compose.yml` / `compose.yaml`            |

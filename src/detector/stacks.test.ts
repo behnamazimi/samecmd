@@ -70,6 +70,11 @@ describe("sortByPriority", () => {
     expect(sorted[sorted.length - 1]?.stack).toBe("docker");
   });
 
+  test("every stack has a distinct priority", () => {
+    const priorities = Object.values(STACK_DEFINITIONS).map((d) => d.priority);
+    expect(new Set(priorities).size).toBe(priorities.length);
+  });
+
   test("does not mutate the input array", () => {
     const items = [{ stack: "node-npm" as StackType }, { stack: "make" as StackType }];
     const original = [...items];
