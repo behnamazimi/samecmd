@@ -181,12 +181,17 @@ export async function resolveProject(
     if (source) {
       let sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
       let allEntries: Record<string, string>;
+      // What trust is pinned to: package.json's script bodies, or the whole Makefile —
+      // a recipe edit must re-prompt even though the target names didn't change.
+      let trustContent: string;
       if (source.pathSuffix === "package.json") {
         allEntries = await getAllPackageJsonScripts(common.projectRoot);
+        trustContent = JSON.stringify(allEntries);
       } else {
         const makefile = await readMakefile(common.projectRoot);
         if (makefile) sourcePath = makefile.path;
         allEntries = makefile ? makefileTargetMap(makefile.text) : {};
+        trustContent = makefile?.text ?? "";
       }
 
       if (Object.keys(allEntries).length > 0) {
@@ -200,7 +205,7 @@ export async function resolveProject(
           origin: "script",
           label: source.pathSuffix === "package.json" ? "package.json" : "makefile",
           path: sourcePath,
-          content: JSON.stringify(allEntries),
+          content: trustContent,
           namePattern: SCRIPT_COMMAND_NAME_PATTERN,
           entries: candidateEntries,
         });

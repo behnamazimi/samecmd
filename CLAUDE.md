@@ -36,6 +36,7 @@ than re-deriving `resolveProject`'s options inline.
 ## Custom project scripts (`expose_scripts`)
 
 - Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`makefileTargetMap` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
+- Trust is pinned to the script bodies for `package.json` and to the whole Makefile text for Makefiles, so a recipe edit re-prompts.
 - Catalog/samecmd.yml commands win on name collision — filtered out before the trust check, so a shadowed script never shows as accepted or skipped.
 - Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/`Makefile` path, not samecmd.yml's).
 
