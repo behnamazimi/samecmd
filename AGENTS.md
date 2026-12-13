@@ -88,7 +88,7 @@ Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → 
 
 ## User-facing CLI
 
-Seven subcommands appear in `samecmd --help`:
+Eight subcommands appear in `samecmd --help`:
 
 | Command    | What it does                                                                                                     |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -99,8 +99,16 @@ Seven subcommands appear in `samecmd --help`:
 | `distrust` | Distrust the current project's `samecmd.yml` and custom scripts — refuse them and stop asking                    |
 | `config`   | Manage `~/.config/samecmd/config.yml` (get / set / list)                                                         |
 | `ignore`   | Manage the directory ignore list (add / remove / list)                                                           |
+| `upgrade`  | Replace the installed binary with a GitHub release (latest or pinned), verified against its `SHA256SUMS`         |
 
 Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInternalCommand(process.argv)` before citty runs — they never appear in help output.
+
+## Releases and `upgrade` (`upgrade/index.ts`)
+
+- `release.yml` publishes the six binaries, a `SHA256SUMS` file and `install.sh` on each version bump. `install.sh` and `samecmd upgrade` both refuse a binary that isn't listed in `SHA256SUMS` or doesn't match it.
+- `upgrade` finds the latest version from the `releases/latest` redirect (no REST API rate limit), writes the new binary next to the current one, runs its `--version`, then renames it into place. Windows renames the running `.exe` to `.old` first.
+- It refuses to run unless `process.execPath` is named `samecmd*`: from source, execPath is Bun itself.
+- Everything external (fetch, execPath, platform, the `--version` probe) comes through `UpgradeDeps`, swapped for fakes in tests.
 
 ## User config (`~/.config/samecmd/config.yml`)
 

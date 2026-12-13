@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # samecmd installer — downloads the prebuilt binary for your OS/arch from
-# the latest GitHub release.
+# a GitHub release and checks it against that release's SHA256SUMS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/install.sh | bash
+#   curl -fsSL https://github.com/behnamazimi/samecmd/releases/latest/download/install.sh | bash
 #
 # Works on macOS, Linux, and Windows (via WSL or Git Bash/MSYS2).
 # Native Windows shells (cmd.exe / PowerShell) can't run this directly —
@@ -73,12 +73,23 @@ if [ "$OS" = "windows" ]; then
 fi
 
 if [ "$VERSION" = "latest" ]; then
-	DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+	BASE_URL="https://github.com/${REPO}/releases/latest/download"
 	VERSION_LABEL="latest"
 else
-	DOWNLOAD_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ASSET}"
+	BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
 	VERSION_LABEL="v${VERSION}"
 fi
+DOWNLOAD_URL="${BASE_URL}/${ASSET}"
+
+sha256_of() {
+	if need_cmd sha256sum; then
+		sha256sum "$1" | awk '{print $1}'
+	elif need_cmd shasum; then
+		shasum -a 256 "$1" | awk '{print $1}'
+	else
+		die "sha256sum or shasum is required to verify the download."
+	fi
+}
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -86,6 +97,15 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 info "Downloading samecmd (${VERSION_LABEL}, ${PLATFORM})..."
 curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DIR/${ASSET}" \
 	|| die "failed to download ${ASSET} from ${DOWNLOAD_URL}. Check that a release exists for ${VERSION_LABEL} on ${PLATFORM}."
+curl -fsSL "${BASE_URL}/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS" \
+	|| die "release ${VERSION_LABEL} has no SHA256SUMS, so the download can't be verified. Releases from before checksums were added don't have one."
+
+# A sha256sum line is "<hash>  <name>", or "<hash> *<name>" in binary mode.
+EXPECTED="$(awk -v f="$ASSET" '{ name = $2; sub(/^\*/, "", name) } name == f { print $1 }' "$TMP_DIR/SHA256SUMS")"
+[ -n "$EXPECTED" ] || die "SHA256SUMS for ${VERSION_LABEL} doesn't list ${ASSET}."
+ACTUAL="$(sha256_of "$TMP_DIR/${ASSET}")"
+[ "$ACTUAL" = "$EXPECTED" ] || die "checksum mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL}). Nothing was installed."
+info "${DIM}Checksum verified.${RESET}"
 
 mkdir -p "$INSTALL_DIR"
 cp "$TMP_DIR/${ASSET}" "$INSTALL_DIR/${BINARY_NAME}"

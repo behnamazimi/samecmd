@@ -5,6 +5,7 @@ import { generateInitScript, type ShellType } from "./shell/init";
 import { generateActivateScript } from "./shell/activate";
 import { parseRunArgs, runCommand } from "./runner/index";
 import { runSetup, runTeardown } from "./shell/setup";
+import { runUpgrade } from "./upgrade/index";
 import { loadProjectContext } from "./project/resolve";
 import { detectProject } from "./detector/index";
 import { activeTrustSources } from "./trust/source";
@@ -367,6 +368,23 @@ const distrustCommand = defineCommand({
   },
 });
 
+const upgradeCommand = defineCommand({
+  meta: {
+    name: "upgrade",
+    description: "Install the latest samecmd release (or a given version), checksum-verified",
+  },
+  args: {
+    version: {
+      type: "positional",
+      description: "Version to install, e.g. 0.2.0 (default: latest)",
+      required: false,
+    },
+  },
+  async run({ args }) {
+    process.exit(await runUpgrade(args.version as string | undefined));
+  },
+});
+
 const main = defineCommand({
   meta: {
     name: "samecmd",
@@ -381,6 +399,7 @@ const main = defineCommand({
     distrust: distrustCommand,
     config: configCommand,
     ignore: ignoreCommand,
+    upgrade: upgradeCommand,
   },
 });
 

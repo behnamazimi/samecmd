@@ -23,7 +23,7 @@ test --dry-run                     # prints `make test` and doesn't run it
 ## Get started
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/install.sh | bash
+curl -fsSL https://github.com/behnamazimi/samecmd/releases/latest/download/install.sh | bash
 samecmd setup              # adds one line to ~/.zshrc or ~/.bashrc
 ```
 
@@ -52,13 +52,13 @@ Open a new terminal, `cd` into any project, and run `samecmd list` to see your c
 ### Quick install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/behnamazimi/samecmd/main/install.sh | bash
+curl -fsSL https://github.com/behnamazimi/samecmd/releases/latest/download/install.sh | bash
 ```
 
-Installs the prebuilt binary for your platform from the [latest release](https://github.com/behnamazimi/samecmd/releases/latest) to `~/.local/bin/samecmd`. On Windows, run it from **WSL** or **Git Bash**; native `cmd.exe`/PowerShell can't run `.sh` scripts directly.
+Installs the prebuilt binary for your platform from the [latest release](https://github.com/behnamazimi/samecmd/releases/latest) to `~/.local/bin/samecmd`, after checking it against the release's `SHA256SUMS`. On Windows, run it from **WSL** or **Git Bash**; native `cmd.exe`/PowerShell can't run `.sh` scripts directly.
 
 > [!TIP]
-> Installing somewhere else? Set `SAMECMD_INSTALL_DIR` first, e.g. `SAMECMD_INSTALL_DIR=/usr/local/bin curl -fsSL .../install.sh | bash` for a system-wide install. Pin a specific release with `SAMECMD_VERSION=0.1.0 curl -fsSL .../install.sh | bash`.
+> Installing somewhere else? Set `SAMECMD_INSTALL_DIR` for the script, e.g. `curl -fsSL .../install.sh | SAMECMD_INSTALL_DIR=/usr/local/bin bash` for a system-wide install. Pin a specific release with `curl -fsSL .../install.sh | SAMECMD_VERSION=<version> bash`.
 
 ### From source
 
@@ -244,6 +244,15 @@ Ignoring a project also covers its subfolders (`src/`, `tests/`, …). A monorep
 ```
 
 Delete the stale lockfile and the warning goes away.
+
+## Upgrade
+
+```bash
+samecmd upgrade          # install the latest release
+samecmd upgrade 0.2.0    # install a specific version
+```
+
+samecmd downloads the binary for your platform, checks it against the release's `SHA256SUMS`, makes sure it starts, and only then swaps it in. If any step fails, your current binary stays as it was. If samecmd lives in a folder you can't write to, such as `/usr/local/bin`, run `sudo samecmd upgrade`.
 
 ## Uninstall
 
