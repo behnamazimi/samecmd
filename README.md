@@ -107,10 +107,11 @@ test --watch                       # → pnpm test --watch  (npm gets `npm test 
 build --no-cache                   # → docker compose build --no-cache
 ```
 
-Add `--dry-run` to any command to print the resolved command instead of running it:
+Add `--dry-run` as the last argument to print the resolved command instead of running it. To pass `--dry-run` to the tool itself, put `--` before it:
 
 ```bash
-build --dry-run    # → pnpm run build   (printed, not executed)
+build --dry-run             # → pnpm run build   (printed, not executed)
+release -- --dry-run        # → pnpm run release -- --dry-run   (run)
 ```
 
 ## Supported stacks

@@ -3,7 +3,7 @@
 import { defineCommand, runMain } from "citty";
 import { generateInitScript, type ShellType } from "./shell/init";
 import { generateActivateScript } from "./shell/activate";
-import { runCommand } from "./runner/index";
+import { parseRunArgs, runCommand } from "./runner/index";
 import { runSetup, runTeardown } from "./shell/setup";
 import { loadProjectContext } from "./project/resolve";
 import { detectProject } from "./detector/index";
@@ -78,10 +78,8 @@ async function runInternalCommand(argv: string[]): Promise<boolean> {
       log.error("Usage: samecmd run <command> [args...]");
       process.exit(1);
     }
-    const dashDash = argv.indexOf("--");
-    const commandArgs = dashDash !== -1 ? argv.slice(dashDash + 1) : argv.slice(4);
-    const dryRun = argv.includes("--dry-run");
-    const exitCode = await runCommand(commandName, commandArgs, dryRun);
+    const { args, dryRun } = parseRunArgs(argv.slice(4));
+    const exitCode = await runCommand(commandName, args, dryRun);
     process.exit(exitCode);
   }
   return false;

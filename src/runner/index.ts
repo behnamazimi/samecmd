@@ -57,6 +57,23 @@ export function buildInvocation(
   return { script: `${cmd} "$@"`, args, display: `${cmd} ${quoted}` };
 }
 
+/**
+ * Splits `samecmd run <name> …` args into samecmd's own `--dry-run` and the tool's args.
+ * Generated functions call `samecmd run <name> -- "$@"`, so `build --dry-run` arrives as
+ * `-- --dry-run`: a trailing `--dry-run` is samecmd's, unless an earlier `--` marks the
+ * rest as the tool's (`release -- --dry-run` → the tool gets `-- --dry-run`).
+ */
+export function parseRunArgs(argv: string[]): { args: string[]; dryRun: boolean } {
+  const dashDash = argv.indexOf("--");
+  const ownFlags = dashDash === -1 ? [] : argv.slice(0, dashDash);
+  const args = dashDash === -1 ? argv : argv.slice(dashDash + 1);
+  const trailing = args.at(-1) === "--dry-run" && !args.slice(0, -1).includes("--");
+  return {
+    args: trailing ? args.slice(0, -1) : args,
+    dryRun: trailing || ownFlags.includes("--dry-run"),
+  };
+}
+
 export async function runCommand(
   commandName: string,
   args: string[],

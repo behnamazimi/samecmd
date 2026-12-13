@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
-import { runCommand } from "./index";
+import { parseRunArgs, runCommand } from "./index";
 import { createFakeExecutor } from "./executor.fake";
 import { setWriter } from "../cli-ui";
 
@@ -78,5 +78,37 @@ describe("runCommand with a fake executor", () => {
 
     expect(calls[0]!.command).toBe('npm run lint "$@"');
     expect(calls[0]!.args).toEqual(["--", "a b", "x;echo INJECTED"]);
+  });
+
+  test("node-npm: `build -- --dry-run` sends --dry-run to the tool instead of dry-running", async () => {
+    process.chdir(resolve(originalCwd, "examples/node-npm"));
+    const { executor, calls } = createFakeExecutor(0);
+
+    // What the generated `build` function passes for `build -- --dry-run`.
+    const { args, dryRun } = parseRunArgs(["--", "--", "--dry-run"]);
+    await runCommand("build", args, dryRun, executor);
+
+    expect(dryRun).toBe(false);
+    expect(calls[0]!.command).toBe('npm run build "$@"');
+    expect(calls[0]!.args).toEqual(["--", "--dry-run"]);
+  });
+});
+
+describe("parseRunArgs", () => {
+  test("a trailing --dry-run is samecmd's own flag and isn't passed on", () => {
+    expect(parseRunArgs(["--", "--fix", "--dry-run"])).toEqual({ args: ["--fix"], dryRun: true });
+    expect(parseRunArgs(["--dry-run"])).toEqual({ args: [], dryRun: true });
+    expect(parseRunArgs(["--dry-run", "--", "x"])).toEqual({ args: ["x"], dryRun: true });
+  });
+
+  test("--dry-run anywhere else, or after an escaping `--`, belongs to the tool", () => {
+    expect(parseRunArgs(["--", "--dry-run", "x"])).toEqual({
+      args: ["--dry-run", "x"],
+      dryRun: false,
+    });
+    expect(parseRunArgs(["--", "--", "--dry-run"])).toEqual({
+      args: ["--", "--dry-run"],
+      dryRun: false,
+    });
   });
 });
