@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { runCommand } from "./index";
+import { createFakeExecutor } from "./executor.fake";
+import { setWriter } from "../cli-ui";
 import { getTrustState, trustConfig } from "../config/trust";
 
 describe("runCommand trust gating", () => {
@@ -13,8 +15,11 @@ describe("runCommand trust gating", () => {
 
   let trustHome: string;
   let prevXdg: string | undefined;
+  let restoreWriter: () => void;
+  const fake = () => createFakeExecutor(0).executor;
 
   beforeEach(async () => {
+    restoreWriter = setWriter({ writeStdout: () => {}, writeStderr: () => {} });
     prevXdg = Bun.env["XDG_CONFIG_HOME"];
     trustHome = await mkdtemp(resolve(tmpdir(), "samecmd-runner-trust-"));
     Bun.env["XDG_CONFIG_HOME"] = trustHome;
@@ -22,6 +27,7 @@ describe("runCommand trust gating", () => {
   });
 
   afterEach(async () => {
+    restoreWriter();
     process.chdir(originalCwd);
     globalThis.confirm = originalConfirm;
     if (prevXdg === undefined) delete Bun.env["XDG_CONFIG_HOME"];
@@ -36,7 +42,7 @@ describe("runCommand trust gating", () => {
       return false;
     };
 
-    const exitCode = await runCommand("dev", []);
+    const exitCode = await runCommand("dev", [], false, fake());
 
     expect(exitCode).toBe(1);
     expect(promptCount).toBe(1);
@@ -46,7 +52,7 @@ describe("runCommand trust gating", () => {
   test("prompts and persists trust on approval, then runs the command", async () => {
     globalThis.confirm = () => true;
 
-    const exitCode = await runCommand("dev", []);
+    const exitCode = await runCommand("dev", [], false, fake());
 
     expect(exitCode).toBe(0);
     expect(await getTrustState(configPath, await Bun.file(configPath).text())).toBe("trusted");
@@ -58,7 +64,7 @@ describe("runCommand trust gating", () => {
       throw new Error("confirm should not be called for an already-trusted config");
     };
 
-    const exitCode = await runCommand("dev", []);
+    const exitCode = await runCommand("dev", [], false, fake());
 
     expect(exitCode).toBe(0);
   });
@@ -69,7 +75,7 @@ describe("runCommand trust gating", () => {
     };
 
     // "test" isn't touched by with-config's samecmd.yml, so it stays a catalog command.
-    const exitCode = await runCommand("test", []);
+    const exitCode = await runCommand("test", [], false, fake());
 
     expect(exitCode).toBe(0);
   });

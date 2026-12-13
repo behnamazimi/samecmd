@@ -3,13 +3,16 @@ import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { runSetup, runTeardown } from "./setup";
+import { setWriter } from "../cli-ui";
 
 describe("runSetup / runTeardown", () => {
   let rcFile: string;
   let tmpDir: string;
   let prevShell: string | undefined;
+  let restoreWriter: () => void;
 
   beforeEach(async () => {
+    restoreWriter = setWriter({ writeStdout: () => {}, writeStderr: () => {} });
     tmpDir = await mkdtemp(resolve(tmpdir(), "samecmd-rc-"));
     rcFile = resolve(tmpDir, "rcfile");
     prevShell = Bun.env["SHELL"];
@@ -17,6 +20,7 @@ describe("runSetup / runTeardown", () => {
   });
 
   afterEach(async () => {
+    restoreWriter();
     if (prevShell === undefined) delete Bun.env["SHELL"];
     else Bun.env["SHELL"] = prevShell;
     await rm(tmpDir, { recursive: true, force: true });

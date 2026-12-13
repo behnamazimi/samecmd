@@ -2,16 +2,21 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { runCommand } from "./index";
 import { createFakeExecutor } from "./executor.fake";
+import { setWriter } from "../cli-ui";
 
 describe("runCommand with a fake executor", () => {
   const originalCwd = process.cwd();
   const exampleDir = resolve(originalCwd, "examples/with-config");
 
+  let restoreWriter: () => void;
+
   beforeEach(() => {
+    restoreWriter = setWriter({ writeStdout: () => {}, writeStderr: () => {} });
     process.chdir(exampleDir);
   });
 
   afterEach(() => {
+    restoreWriter();
     process.chdir(originalCwd);
   });
 
