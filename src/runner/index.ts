@@ -121,7 +121,11 @@ export async function runCommand(
     log.line(`[samecmd] Executing: ${invocation.display}`);
   }
 
-  const proc = executor.spawn(invocation.script, invocation.args, { cwd: context.projectRoot });
+  // Commands run from the project root; SAMECMD_CWD tells them where the user actually was.
+  const proc = executor.spawn(invocation.script, invocation.args, {
+    cwd: context.projectRoot,
+    env: { ...process.env, SAMECMD_CWD: process.cwd() },
+  });
 
   const onSigint = () => proc.kill();
   process.on("SIGINT", onSigint);

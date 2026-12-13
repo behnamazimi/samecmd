@@ -80,6 +80,17 @@ describe("runCommand with a fake executor", () => {
     expect(calls[0]!.args).toEqual(["--", "a b", "x;echo INJECTED"]);
   });
 
+  test("node-npm/src: runs from the project root with SAMECMD_CWD set to the subfolder", async () => {
+    const subDir = resolve(originalCwd, "examples/node-npm/src");
+    process.chdir(subDir);
+    const { executor, calls } = createFakeExecutor(0);
+
+    await runCommand("lint", [], false, executor);
+
+    expect(calls[0]!.cwd).toBe(resolve(originalCwd, "examples/node-npm"));
+    expect(calls[0]!.env?.SAMECMD_CWD).toBe(process.cwd());
+  });
+
   test("node-npm: `build -- --dry-run` sends --dry-run to the tool instead of dry-running", async () => {
     process.chdir(resolve(originalCwd, "examples/node-npm"));
     const { executor, calls } = createFakeExecutor(0);

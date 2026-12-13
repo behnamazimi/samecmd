@@ -114,6 +114,8 @@ build --dry-run             # → pnpm run build   (printed, not executed)
 release -- --dry-run        # → pnpm run release -- --dry-run   (run)
 ```
 
+Commands always run from the project root, even when you call them from a subfolder. `$SAMECMD_CWD` holds the folder you ran them from, for scripts that need to resolve paths you typed there.
+
 ## Supported stacks
 
 | Stack         | Detected by                                      |

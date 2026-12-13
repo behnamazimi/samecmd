@@ -162,7 +162,7 @@ bun run src/cli.ts list         # run CLI from source
 - Runtime: **Bun only** (`Bun.file`, `Bun.YAML`, `Bun.spawn`, `Bun.which`). Not Node-compatible.
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
 - `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
-- A trailing `--dry-run` on `samecmd run` is samecmd's flag unless an earlier `--` hands it to the tool (`parseRunArgs`).
+- `samecmd run` runs from the project root with `SAMECMD_CWD` set to the caller's directory. A trailing `--dry-run` is samecmd's flag unless an earlier `--` hands it to the tool (`parseRunArgs`).
 - `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
 - `config.yml` and `trust.json` are written atomically (`writeFileAtomic`) and never rewritten after a failed parse — reads treat a broken file as defaults/untrusted and warn; writes throw `ConfigFileError`.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
