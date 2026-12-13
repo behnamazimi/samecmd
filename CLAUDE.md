@@ -155,7 +155,7 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `path with #hash` is a directory whose path needs quoting in `config.yml`. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules.
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules.
 
 ## Constraints
 

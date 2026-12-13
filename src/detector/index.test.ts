@@ -185,6 +185,24 @@ describe("example projects", () => {
     if (clean) expect(clean.cmd).toBe("docker compose down");
   });
 
+  test("node-python-polyglot: lockfiles from different ecosystems don't warn", async () => {
+    const result = await detectProject(resolve(__dirname, "../../examples/node-python-polyglot"));
+    expect(result.detectedStack).toBe("node-pnpm");
+    expect(result.warnings.join("\n")).not.toContain("multiple lockfiles");
+  });
+
+  test("two Node lockfiles still warn", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "samecmd-locks-"));
+    await Bun.write(join(dir, "package.json"), "{}");
+    await Bun.write(join(dir, "pnpm-lock.yaml"), "");
+    await Bun.write(join(dir, "yarn.lock"), "");
+    const result = await detectProject(dir);
+    expect(result.warnings.join("\n")).toContain(
+      "multiple lockfiles found (pnpm-lock.yaml, yarn.lock)",
+    );
+    await rm(dir, { recursive: true, force: true });
+  });
+
   test("make-gnumakefile: GNUmakefile, multi-target lines and double-colon rules", async () => {
     const result = await detectProject(resolve(__dirname, "../../examples/make-gnumakefile"));
     expect(result.detectedStack).toBe("make");

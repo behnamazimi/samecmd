@@ -1,0 +1,6 @@
+# A pnpm frontend next to a uv-managed Python backend: two lockfiles from
+# different ecosystems, which must not trigger the "multiple lockfiles" warning.
+[project]
+name = "example-polyglot-backend"
+version = "0.1.0"
+requires-python = ">=3.10"
