@@ -1,4 +1,6 @@
-export type ShellType = "zsh" | "bash";
+export type ShellType = "zsh" | "bash" | "fish";
+
+export const SUPPORTED_SHELLS: readonly ShellType[] = ["zsh", "bash", "fish"];
 
 // Re-activate after a command that changes settings or trust, so the change shows in
 // this shell now instead of on the next cd. _SAMECMD_STARTUP keeps list_on_enter quiet.
@@ -19,8 +21,12 @@ export function generateInitScript(shell: ShellType): string {
       return generateZshInit();
     case "bash":
       return generateBashInit();
+    case "fish":
+      return generateFishInit();
     default:
-      throw new Error(`Unsupported shell: ${shell}; supported shells: zsh, bash`);
+      throw new Error(
+        `Unsupported shell: ${shell}; supported shells: ${SUPPORTED_SHELLS.join(", ")}`,
+      );
   }
 }
 
@@ -80,5 +86,55 @@ alias same=samecmd
 # frameworks finish mounting — so the list still shows there, deferred by one
 # render cycle, mirroring the precmd-based deferral used for zsh.
 eval "$(_SAMECMD_STARTUP=1 samecmd activate)"
+`;
+}
+
+function generateFishInit(): string {
+  return `# samecmd initialization for fish
+function _samecmd_activate
+    command samecmd activate fish | source
+end
+
+function _samecmd_hook --on-variable PWD
+    # A cd inside (…) runs in this same shell, but only for that substitution.
+    status is-command-substitution; and return
+    _samecmd_activate
+end
+
+# Re-activate after a command that changes settings or trust, so the change shows in
+# this shell now instead of on the next cd.
+function samecmd
+    command samecmd $argv
+    set -l samecmd_status $status
+    set -l reload 0
+    switch "$argv[1]"
+        case config
+            test (count $argv) -ge 3; and set reload 1
+        case ignore
+            contains -- "$argv[2]" add remove; and set reload 1
+        case trust
+            set reload 1
+    end
+    if test $reload -eq 1
+        set -lx _SAMECMD_STARTUP 1
+        _samecmd_activate
+    end
+    return $samecmd_status
+end
+
+function same
+    samecmd $argv
+end
+
+# Activate immediately so functions exist before the first prompt, without list_on_enter
+# output; the first prompt then activates again with it, once.
+begin
+    set -lx _SAMECMD_STARTUP 1
+    _samecmd_activate
+end
+function _samecmd_startup_list --on-event fish_prompt
+    functions -e _samecmd_startup_list
+    _samecmd_activate
+end
 `;
 }

@@ -1,0 +1,7 @@
+# A Rails app outranks the package.json next to it, which only builds assets: `build` still
+# comes from there. `lint` uses RuboCop because it's declared; the commented gem isn't.
+source "https://rubygems.org"
+
+gem "rails", "~> 8.0"
+gem "rubocop-rails-omakase", require: false
+# gem "rspec-rails"

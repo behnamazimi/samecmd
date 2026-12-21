@@ -21,8 +21,9 @@ jobs:
         with:
           version: 9
 
-      - name: Install zsh
-        run: sudo apt-get update && sudo apt-get install -y zsh
+      # 24.04 ships fish 3.7; the tests run the generated scripts in all three shells.
+      - name: Install zsh and fish
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

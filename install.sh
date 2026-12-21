@@ -115,7 +115,7 @@ info "${GREEN}✓ Installed samecmd to ${INSTALL_DIR}/${BINARY_NAME}${RESET}"
 info ""
 # Same files and marker `samecmd setup` / `samecmd teardown` use (src/shell/setup.ts).
 HOOK_FILE=""
-for rc in .zshrc .bashrc .bash_profile .bash_login .profile; do
+for rc in .zshrc .bashrc .bash_profile .bash_login .profile .config/fish/config.fish; do
 	if [ -f "$HOME/$rc" ] && grep -q "samecmd init" "$HOME/$rc" 2>/dev/null; then
 		HOOK_FILE="~/$rc"
 		break

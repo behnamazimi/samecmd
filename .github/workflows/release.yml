@@ -70,3 +70,18 @@ jobs:
             --title "v$VERSION" \
             --generate-notes \
             bin/* install.sh
+
+      # main only takes pull requests, so the formula goes to a branch. Merging it is what
+      # makes `brew upgrade samecmd` see this release.
+      - name: Push the Homebrew formula branch
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          BRANCH="homebrew-v$VERSION"
+          scripts/homebrew-formula.sh "$VERSION" bin/SHA256SUMS > Formula/samecmd.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "Update Homebrew formula to $VERSION" Formula/samecmd.rb
+          git push --force origin "$BRANCH"
+          echo "Open the formula pull request: https://github.com/${{ github.repository }}/compare/$BRANCH?expand=1" >> "$GITHUB_STEP_SUMMARY"

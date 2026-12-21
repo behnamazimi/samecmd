@@ -19,7 +19,7 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 
 async function callsAfter(shell: ShellType, commands: string): Promise<string[]> {
   await Bun.write(resolve(dir, "calls"), "");
-  const script = `${generateInitScript(shell)}\n: > "${dir}/calls"\n${commands}\n`;
+  const script = `${generateInitScript(shell)}\necho -n > "${dir}/calls"\n${commands}\n`;
   const proc = Bun.spawn([shell, "-c", script], {
     env: { ...Bun.env, PATH: `${dir}:${Bun.env["PATH"]}` },
     stdout: "pipe",
@@ -29,12 +29,14 @@ async function callsAfter(shell: ShellType, commands: string): Promise<string[]>
   return (await Bun.file(resolve(dir, "calls")).text()).split("\n").filter(Boolean);
 }
 
-for (const shell of ["zsh", "bash"] as const) {
+for (const shell of ["zsh", "bash", "fish"] as const) {
+  const activate = shell === "fish" ? "activate fish" : "activate";
+  const lastStatus = shell === "fish" ? "$status" : "$?";
   describe.skipIf(!Bun.which(shell))(`${shell} reload wrapper`, () => {
     test("re-activates after a write, not after a read", async () => {
       expect(await callsAfter(shell, "samecmd config list_on_enter true")).toEqual([
         "config list_on_enter true",
-        "activate",
+        activate,
       ]);
       expect(await callsAfter(shell, "samecmd config; samecmd config enabled")).toEqual([
         "config",
@@ -42,14 +44,17 @@ for (const shell of ["zsh", "bash"] as const) {
       ]);
       expect(await callsAfter(shell, "samecmd ignore add; samecmd ignore list")).toEqual([
         "ignore add",
-        "activate",
+        activate,
         "ignore list",
       ]);
     });
 
     test("keeps the real command's exit status", async () => {
-      const calls = await callsAfter(shell, `samecmd trust; echo "status=$?" >> "${dir}/calls"`);
-      expect(calls).toEqual(["trust", "activate", "status=3"]);
+      const calls = await callsAfter(
+        shell,
+        `samecmd trust; echo "status=${lastStatus}" >> "${dir}/calls"`,
+      );
+      expect(calls).toEqual(["trust", activate, "status=3"]);
     });
   });
 }

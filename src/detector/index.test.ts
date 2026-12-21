@@ -280,6 +280,7 @@ describe("detectProject with task runners", () => {
     const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
     expect(result.detectedStack).toBe("just");
     expect(cmds(result)).toEqual({
+      deps: "npm install",
       dev: "npm run dev",
       build: "just build",
       test: "just test",
@@ -305,7 +306,7 @@ describe("detectProject with task runners", () => {
     installOnly("npm");
     const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
     expect(result.detectedStack).toBe("node-npm");
-    expect(cmds(result)).toEqual({ dev: "npm run dev" });
+    expect(cmds(result)).toEqual({ deps: "npm install", dev: "npm run dev" });
     expect(result.warnings.join("\n")).toContain("'just' is not installed");
   });
 
@@ -323,6 +324,10 @@ describe("detectProject with task runners", () => {
     await Bun.write(join(dir, "ws/pkg/justfile"), "build:\n  echo\n");
     await Bun.write(join(dir, "ws/pkg/package.json"), '{"scripts":{"dev":"vite"}}');
     const result = await detectProject(join(dir, "ws/pkg"));
-    expect(cmds(result)).toEqual({ dev: "pnpm run dev", build: "just build" });
+    expect(cmds(result)).toEqual({
+      deps: "pnpm install",
+      dev: "pnpm run dev",
+      build: "just build",
+    });
   });
 });

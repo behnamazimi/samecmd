@@ -11,6 +11,7 @@ cli.ts (citty subcommands; runInternalCommand handles init/activate/run/teardown
                                       (Bun.spawn in prod, swappable ProcessExecutor in tests)
   → project/resolve.ts               merges catalog + samecmd.yml + exposed scripts, trust-gated
       → detector/index.ts             walks up, picks a stack, resolves catalog commands
+      → detector/adapt.ts             drops or changes stack commands the project can't run
       → config/loader.ts              reads samecmd.yml
       → trust/source.ts, config/trust.ts   hash-based trust for samecmd.yml + exposed scripts
   → cli-ui.ts                        all output (stdout via `output`, stderr via `log.*`)
@@ -25,8 +26,11 @@ than re-deriving `resolveProject`'s options inline.
 1. `detectProject` (`detector/index.ts`) walks up from cwd via `walkUpToFindProject` until a git boundary or a known indicator file.
 2. `findAllIndicators` collects every stack indicator present in that directory; `sortByPriority` breaks ties — first wins.
 3. One override, applied before the primary stack is picked: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
-4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), task runners (`make`, `just`, `task`) check the entries in their own file (`resolveTaskRunnerCommand`), everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition, with the same binary check and `resolveStackOverride` a primary stack gets. `TASK_RUNNERS` in `stacks.ts` holds each runner's file names (in the tool's own lookup order) and parser; `readTaskFile` reads the one the tool would. Parsing is static, so just's `import`/`mod` and Task's `includes` aren't followed.
+4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), task runners (`make`, `just`, `task`) check the entries in their own file (`resolveTaskRunnerCommand`), everything else uses the stack's adapted commands (step 6) through `resolveStackOverride` (e.g. Go's `golangci-lint`-missing fallback). A missing target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition, with the same binary check and `resolveStackOverride` a primary stack gets. `TASK_RUNNERS` in `stacks.ts` holds each runner's file names (in the tool's own lookup order) and parser; `readTaskFile` reads the one the tool would. Parsing is static, so just's `import`/`mod` and Task's `includes` aren't followed.
 5. A task runner whose binary is missing is skipped with a warning when another stack is present, so a justfile never hides a project's `package.json` commands.
+6. `adaptCommands` (`detector/adapt.ts`) turns a stack's table into what this project can run: Python tools only when declared (never read from lockfiles, which list transitive packages), Go/Rust `dev` only with a main package or binary, Composer/Deno/PDM/Hatch scripts through the catalog aliases. What it leaves out goes in `missing`, shown by `samecmd why`. New stack commands that need a tool or file belong here, not in the static table.
+7. Stacks with `fillsGaps` (Rails, Laravel) take commands they lack from the next stacks through `findFallbackCommand`, since their `package.json` only builds assets. Plain Ruby and PHP rank below Node (React Native apps have a Gemfile too).
+8. `deps` is the one Node command listed without a script: it falls back to `<pm> install`.
 
 ## Trust model (`samecmd.yml`)
 
@@ -47,9 +51,10 @@ Defined in `stacks.ts` as `as const satisfies readonly CommandSpec[]`. Every can
 
 ```ts
 export const COMMAND_CATALOG = [
-  { name: "dev", sortOrder: 0, aliases: ["serve", "develop"] },
-  { name: "build", sortOrder: 1, aliases: ["compile", "bundle"] },
-  { name: "gen", sortOrder: 2, aliases: ["generate", "codegen", "graphql:codegen", "proto"] },
+  { name: "deps", sortOrder: 0 },
+  { name: "dev", sortOrder: 1, aliases: ["serve", "develop"] },
+  { name: "build", sortOrder: 2, aliases: ["compile", "bundle"] },
+  { name: "gen", sortOrder: 3, aliases: ["generate", "codegen", "graphql:codegen", "proto"] },
   // … more entries; see stacks.ts
 ] as const satisfies readonly CommandSpec[];
 
@@ -69,6 +74,8 @@ interface StackDefinition {
   verifyBinary?: string; // warn instead of registering if this binary is missing
   indicatorVariants?: string[]; // alternate indicator filenames (e.g. bun.lock)
   checkIndicator?: (dir: string) => Promise<boolean>; // extra disambiguation (Hatch vs. plain pyproject.toml)
+  indicatorPattern?: RegExp; // indicator without a fixed name (*.csproj)
+  fillsGaps?: boolean; // take missing commands from the next stacks (Rails, Laravel)
 }
 ```
 
@@ -76,10 +83,11 @@ interface StackDefinition {
 
 ## Stack priorities (lower = higher priority)
 
-Make(1) → just(2) → Task(3) → pnpm(4) → yarn(5) → bun(6) → npm(7) → Rust(8) → Go(9) → uv(10) → PDM(11) → Poetry(12) → Hatch/pyproject(13) → pip/setup.py(14) → plain pyproject(15) → Gradle(16) → Maven(17) → Docker(18)
+Make(1) → just(2) → Task(3) → Rails(4) → Laravel(5) → pnpm(6) → yarn(7) → bun(8) → npm(9) → Deno(10) → Rust(11) → Go(12) → uv(13) → PDM(14) → Poetry(15) → Hatch/pyproject(16) → pip/setup.py(17) → plain pyproject(18) → Ruby(19) → PHP(20) → .NET(21) → Gradle(22) → Maven(23) → Docker(24)
 
 ## Shell integration notes
 
+- **fish**: hooks `--on-variable PWD`; `activate fish` prints fish syntax (`fishActivateScript`) and is piped to `source`. Fish can't define some builtins as functions (`test`), and function names can't contain `/`, so those become abbreviations (`FISH_BUILTINS`), which expand only when typed. The rc line is guarded by `status is-interactive`, because fish reads `config.fish` for scripts too.
 - **zsh**: uses `chpwd` hook — fires only on directory change. Correct by design.
 - **bash**: uses `PROMPT_COMMAND` — fires on every prompt. Guarded with `$_SAMECMD_LAST_DIR` to skip if `$PWD` unchanged.
 - `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.
@@ -94,7 +102,7 @@ Seven subcommands appear in `samecmd --help`:
 
 | Command   | What it does                                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------------------------------- |
-| `setup`   | Writes `eval "$(samecmd init <shell>)"` to the user's rc file (idempotent)                                       |
+| `setup`   | Writes the `samecmd init <shell>` line to the user's zsh, bash or fish config (idempotent)                       |
 | `list`    | Print available commands in the current directory                                                                |
 | `why`     | Explain which indicators were found and how commands were resolved                                               |
 | `trust`   | Trust the current project's `samecmd.yml` and custom scripts in one pass (interactive; `--yes` skips the prompt) |
@@ -108,6 +116,7 @@ Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInt
 
 - `release.yml` publishes the six binaries, a `SHA256SUMS` file and `install.sh` on each version bump. `install.sh` and `samecmd upgrade` both refuse a binary that isn't listed in `SHA256SUMS` or doesn't match it.
 - `upgrade` finds the latest version from the `releases/latest` redirect (no REST API rate limit), writes the new binary next to the current one, runs its `--version`, then renames it into place. Windows renames the running `.exe` to `.old` first.
+- A binary under Homebrew's `Cellar/` is refused with a pointer to `brew upgrade samecmd`. The formula is `Formula/samecmd.rb`, generated by `scripts/homebrew-formula.sh`. `main` only takes pull requests, so `release.yml` pushes each new formula to a `homebrew-v<version>` branch, which has to be merged by hand.
 - It refuses to run unless `process.execPath` is named `samecmd*`: from source, execPath is Bun itself.
 - Everything external (fetch, execPath, platform, the `--version` probe) comes through `UpgradeDeps`, swapped for fakes in tests.
 
@@ -166,7 +175,7 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `python-pyproject` is a plain `pyproject.toml` project. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules. `make-go-fallback` shows Make falling back to Go with Go's own checks. `just-project` and `task-project` cover aliases and private/internal entries; `just-project` also falls back to npm for `dev`.
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `python-pyproject` is a plain `pyproject.toml` project. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules. `make-go-fallback` shows Make falling back to Go with Go's own checks. `just-project` and `task-project` cover aliases and private/internal entries; `just-project` also falls back to npm for `dev`. `rails-project` and `laravel-project` cover framework apps with a `package.json` for assets; `deno-project` and `dotnet-project` cover tasks and pattern-based detection.
 
 ## Constraints
 
@@ -174,7 +183,7 @@ bun run src/cli.ts list         # run CLI from source
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
 - `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
 - `samecmd run` runs from the project root with `SAMECMD_CWD` set to the caller's directory. A trailing `--dry-run` is samecmd's flag unless an earlier `--` hands it to the tool (`parseRunArgs`).
-- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm and Task commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
+- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. `npm run`/`test`/`start`, `composer run` and Task commands get `--` before user args; `npm install` doesn't. A body that references `$@`/`$1…` places the args itself.
 - `config.yml` and `trust.json` are written atomically (`writeFileAtomic`) and never rewritten after a failed parse — reads treat a broken file as defaults/untrusted and warn; writes throw `ConfigFileError`.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.

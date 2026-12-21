@@ -1,6 +1,22 @@
+import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { nodeLockfileCandidates, STACK_DEFINITIONS, type StackType } from "./stacks";
 import { isGitBoundary, walkUpUntil } from "../walk-up";
+
+/** The first file in `dir` matching a stack's `indicatorPattern`, or null. */
+async function findByPattern(dir: string, pattern: RegExp): Promise<string | null> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return (
+      entries
+        .filter((e) => !e.isDirectory() && pattern.test(e.name))
+        .map((e) => e.name)
+        .sort()[0] ?? null
+    );
+  } catch {
+    return null;
+  }
+}
 
 export async function walkUpToFindProject(
   startDir: string,
@@ -15,6 +31,9 @@ export async function walkUpToFindProject(
     if (await isGitBoundary(dir)) return dir;
     for (const indicator of allIndicatorFiles) {
       if (await Bun.file(`${dir}/${indicator}`).exists()) return dir;
+    }
+    for (const { indicatorPattern } of Object.values(STACK_DEFINITIONS)) {
+      if (indicatorPattern && (await findByPattern(dir, indicatorPattern))) return dir;
     }
     return null;
   });
@@ -35,6 +54,9 @@ export async function findAllIndicators(
         foundIndicator = candidate;
         break;
       }
+    }
+    if (stackDef.indicatorPattern) {
+      foundIndicator ??= await findByPattern(dir, stackDef.indicatorPattern);
     }
     if (!foundIndicator) continue;
     if (stackDef.checkIndicator && !(await stackDef.checkIndicator(dir))) continue;

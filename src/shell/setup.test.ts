@@ -75,6 +75,17 @@ describe("runSetup / runTeardown", () => {
     expect(content).toBe(original);
   });
 
+  test("fish gets its own init line, only for interactive shells", async () => {
+    Bun.env["SHELL"] = "/opt/homebrew/bin/fish";
+    await Bun.write(rcFile, "set -g fish_greeting\n");
+    await runSetup(rcFile);
+    expect(await Bun.file(rcFile).text()).toContain(
+      "\nstatus is-interactive; and samecmd init fish | source\n",
+    );
+    await runTeardown([rcFile]);
+    expect(await Bun.file(rcFile).text()).toBe("set -g fish_greeting\n");
+  });
+
   describe("bashRcFile", () => {
     test("uses ~/.bashrc outside macOS", async () => {
       expect(await bashRcFile("linux", tmpDir)).toBe(resolve(tmpDir, ".bashrc"));

@@ -133,6 +133,12 @@ describe("buildInvocation", () => {
     expect(buildInvocation(catalog("npm test"), []).script).toBe("npm test");
   });
 
+  test("composer scripts get `--`, but `npm install` flags go to npm itself", () => {
+    expect(buildInvocation(catalog("composer run test"), ["-v"]).args).toEqual(["--", "-v"]);
+    expect(buildInvocation(catalog("npm install"), ["--force"]).args).toEqual(["--force"]);
+    expect(buildInvocation(catalog("composer install"), ["--no-dev"]).args).toEqual(["--no-dev"]);
+  });
+
   test("Task gets `--` before user args so they arrive as CLI_ARGS", () => {
     expect(buildInvocation(catalog("task test"), ["--watch"]).args).toEqual(["--", "--watch"]);
   });

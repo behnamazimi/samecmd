@@ -13,6 +13,7 @@ import {
   taskFileTargetMap,
   type StackType,
 } from "../detector/stacks";
+import { readJsonScripts } from "../detector/adapt";
 import { formatWarning } from "../cli-ui";
 import { loadSystemConfig, type SystemConfig } from "../config/system";
 
@@ -105,7 +106,15 @@ async function scriptCommandsSource(
       buildCmd: (name) => `${stack} ${name}`,
     };
   }
-  return null;
+  const scripts = await readJsonScripts(stack, projectRoot);
+  if (!scripts) return null;
+  return {
+    label: scripts.file,
+    path: `${projectRoot}/${scripts.file}`,
+    entries: scripts.entries,
+    trustContent: JSON.stringify(scripts.entries),
+    buildCmd: (name) => `${scripts.runner} ${name}`,
+  };
 }
 
 export async function resolveProject(

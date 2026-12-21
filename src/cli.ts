@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { defineCommand, runMain } from "citty";
-import { generateInitScript, type ShellType } from "./shell/init";
+import { generateInitScript, SUPPORTED_SHELLS, type ShellType } from "./shell/init";
 import { generateActivateScript } from "./shell/activate";
 import { parseRunArgs, runCommand } from "./runner/index";
 import { runSetup, runTeardown } from "./shell/setup";
@@ -48,7 +48,7 @@ async function writeOrExit(write: () => Promise<void>): Promise<void> {
 const setupCommand = defineCommand({
   meta: {
     name: "setup",
-    description: "Add the samecmd hook to your zsh or bash rc file",
+    description: "Add the samecmd hook to your zsh, bash or fish config file",
   },
   async run() {
     await runSetup();
@@ -59,8 +59,11 @@ async function runInternalCommand(argv: string[]): Promise<boolean> {
   const sub = argv[2];
   if (sub === "init") {
     const shell = argv[3];
-    if (shell !== "zsh" && shell !== "bash") {
-      log.error(`Unsupported shell: ${shell ?? "(none)"}`, "Supported shells: zsh, bash");
+    if (!SUPPORTED_SHELLS.includes(shell as ShellType)) {
+      log.error(
+        `Unsupported shell: ${shell ?? "(none)"}`,
+        `Supported shells: ${SUPPORTED_SHELLS.join(", ")}`,
+      );
       process.exit(1);
     }
     output(generateInitScript(shell as ShellType));
@@ -68,7 +71,7 @@ async function runInternalCommand(argv: string[]): Promise<boolean> {
   }
   if (sub === "activate") {
     const startup = Bun.env._SAMECMD_STARTUP === "1";
-    output(await generateActivateScript(startup));
+    output(await generateActivateScript(startup, argv[3] === "fish" ? "fish" : undefined));
     return true;
   }
   if (sub === "teardown") {
