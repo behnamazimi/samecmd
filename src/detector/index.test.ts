@@ -1,4 +1,4 @@
-import { describe, test, expect, afterEach } from "bun:test";
+import { describe, test, expect, afterEach, beforeEach, spyOn, type Mock } from "bun:test";
 import { detectProject } from "./index";
 import { STACK_DEFINITIONS } from "./stacks";
 import { resolve, join } from "node:path";
@@ -249,5 +249,80 @@ describe("example projects", () => {
     } else {
       expect(lint?.cmd).toBe("golangci-lint run");
     }
+  });
+});
+
+describe("detectProject with task runners", () => {
+  let which: Mock<typeof Bun.which>;
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = realpathSync(await mkdtemp(join(tmpdir(), "samecmd-runners-")));
+  });
+
+  afterEach(async () => {
+    which.mockRestore();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** Makes exactly these tools "installed", so results don't depend on the machine. */
+  function installOnly(...tools: string[]): void {
+    which = spyOn(Bun, "which").mockImplementation((bin) =>
+      tools.includes(bin) ? `/bin/${bin}` : null,
+    );
+  }
+
+  const cmds = (result: Awaited<ReturnType<typeof detectProject>>) =>
+    Object.fromEntries(result.commands.map((c) => [c.name, c.cmd]));
+
+  test("just-project: recipes and aliases, falling back to package.json", async () => {
+    installOnly("just", "npm");
+    const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
+    expect(result.detectedStack).toBe("just");
+    expect(cmds(result)).toEqual({
+      dev: "npm run dev",
+      build: "just build",
+      test: "just test",
+      fmt: "just fmt",
+      format: "just format",
+    });
+    expect(result.warnings.join("\n")).toContain("justfile found but has no 'dev' recipe");
+  });
+
+  test("task-project: public tasks and aliases only", async () => {
+    installOnly("task");
+    const result = await detectProject(resolve(__dirname, "../../examples/task-project"));
+    expect(result.detectedStack).toBe("task");
+    expect(cmds(result)).toEqual({
+      build: "task build",
+      test: "task test",
+      fmt: "task fmt",
+      format: "task format",
+    });
+  });
+
+  test("a justfile without `just` installed leaves the other stack's commands in place", async () => {
+    installOnly("npm");
+    const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
+    expect(result.detectedStack).toBe("node-npm");
+    expect(cmds(result)).toEqual({ dev: "npm run dev" });
+    expect(result.warnings.join("\n")).toContain("'just' is not installed");
+  });
+
+  test("Makefile wins over a justfile, which only fills in recipes it has", async () => {
+    installOnly("make", "just");
+    await Bun.write(join(dir, "p/Makefile"), "build:\n\techo\n");
+    await Bun.write(join(dir, "p/justfile"), "build:\n  echo\ntest:\n  echo\n");
+    const result = await detectProject(join(dir, "p"));
+    expect(cmds(result)).toEqual({ build: "make build", test: "just test" });
+  });
+
+  test("a workspace package's justfile falls back to the workspace's package manager", async () => {
+    installOnly("just", "pnpm", "npm");
+    await Bun.write(join(dir, "ws/pnpm-lock.yaml"), "");
+    await Bun.write(join(dir, "ws/pkg/justfile"), "build:\n  echo\n");
+    await Bun.write(join(dir, "ws/pkg/package.json"), '{"scripts":{"dev":"vite"}}');
+    const result = await detectProject(join(dir, "ws/pkg"));
+    expect(cmds(result)).toEqual({ dev: "pnpm run dev", build: "just build" });
   });
 });

@@ -1,0 +1,26 @@
+# Args typed after a command reach the task as {{.CLI_ARGS}}: `test -v` runs `task test -- -v`.
+version: "3"
+
+tasks:
+  build: echo "Building with Task..."
+
+  test:
+    desc: Run the tests
+    cmds:
+      - echo "Testing with Task {{.CLI_ARGS}}"
+
+  format:
+    aliases: [fmt]
+    cmds:
+      - echo "Formatting with Task..."
+
+  # Internal tasks can't be run from the command line, so `seed` is never listed.
+  seed:
+    internal: true
+    cmds:
+      - echo "Seeding..."
+
+  # Wildcard tasks need a value, so they're never listed either.
+  deploy:*:
+    cmds:
+      - echo "Deploying to {{index .MATCH 0}}..."

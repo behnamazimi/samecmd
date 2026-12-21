@@ -2,6 +2,8 @@ import { readdir } from "node:fs/promises";
 
 export type StackType =
   | "make"
+  | "just"
+  | "task"
   | "node-pnpm"
   | "node-yarn"
   | "node-bun"
@@ -115,25 +117,49 @@ function makeNodeStack(
   };
 }
 
-export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
-  make: {
-    name: "Make",
-    indicator: "Makefile",
-    indicatorVariants: ["GNUmakefile", "makefile"],
-    priority: 1,
+function makeTaskRunnerStack(
+  name: string,
+  binary: "make" | "just" | "task",
+  indicator: string,
+  priority: number,
+  indicatorVariants: string[],
+): StackDefinition {
+  return {
+    name,
+    indicator,
+    indicatorVariants,
+    priority,
     commands: Object.fromEntries(
-      COMMAND_CATALOG.map(({ name }) => [name, `make ${name}`]),
+      COMMAND_CATALOG.map((c) => [c.name, `${binary} ${c.name}`]),
     ) as Partial<Record<CommandName, string>>,
-    verifyBinary: "make",
-  },
-  "node-pnpm": makeNodeStack("pnpm", "pnpm-lock.yaml", 2),
-  "node-yarn": makeNodeStack("yarn", "yarn.lock", 3),
-  "node-bun": makeNodeStack("bun", "bun.lockb", 4, { indicatorVariants: ["bun.lock"] }),
-  "node-npm": makeNodeStack("npm", "package.json", 5),
+    verifyBinary: binary,
+  };
+}
+
+/** Taskfile names in Task's own lookup order. */
+const TASKFILE_NAMES = [
+  "Taskfile.yml",
+  "taskfile.yml",
+  "Taskfile.yaml",
+  "taskfile.yaml",
+  "Taskfile.dist.yml",
+  "taskfile.dist.yml",
+  "Taskfile.dist.yaml",
+  "taskfile.dist.yaml",
+];
+
+export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
+  make: makeTaskRunnerStack("Make", "make", "Makefile", 1, ["GNUmakefile", "makefile"]),
+  just: makeTaskRunnerStack("just", "just", "justfile", 2, ["Justfile", ".justfile"]),
+  task: makeTaskRunnerStack("Task", "task", "Taskfile.yml", 3, TASKFILE_NAMES.slice(1)),
+  "node-pnpm": makeNodeStack("pnpm", "pnpm-lock.yaml", 4),
+  "node-yarn": makeNodeStack("yarn", "yarn.lock", 5),
+  "node-bun": makeNodeStack("bun", "bun.lockb", 6, { indicatorVariants: ["bun.lock"] }),
+  "node-npm": makeNodeStack("npm", "package.json", 7),
   rust: {
     name: "Rust",
     indicator: "Cargo.toml",
-    priority: 6,
+    priority: 8,
     commands: {
       dev: "cargo run",
       build: "cargo build",
@@ -152,7 +178,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   go: {
     name: "Go",
     indicator: "go.mod",
-    priority: 7,
+    priority: 9,
     commands: {
       dev: "go run .",
       build: "go build ./...",
@@ -172,7 +198,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-uv": {
     name: "Python/uv",
     indicator: "uv.lock",
-    priority: 8,
+    priority: 10,
     // No dev/start: a bare `uv run` needs a command, and there's no common one to default to.
     commands: {
       build: "uv build",
@@ -192,7 +218,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-pdm": {
     name: "Python/PDM",
     indicator: "pdm.lock",
-    priority: 9,
+    priority: 11,
     commands: {
       dev: "pdm run dev",
       build: "pdm build",
@@ -209,7 +235,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-poetry": {
     name: "Python/Poetry",
     indicator: "poetry.lock",
-    priority: 10,
+    priority: 12,
     commands: {
       build: "poetry build",
       test: "poetry run pytest",
@@ -227,7 +253,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-hatch": {
     name: "Python/Hatch",
     indicator: "pyproject.toml",
-    priority: 11,
+    priority: 13,
     commands: {
       dev: "hatch run dev",
       build: "hatch build",
@@ -251,7 +277,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-pip": {
     name: "Python/pip",
     indicator: "setup.py",
-    priority: 12,
+    priority: 14,
     commands: {
       build: "pip install -e .",
       test: "pytest",
@@ -266,7 +292,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-pyproject": {
     name: "Python/pyproject",
     indicator: "pyproject.toml",
-    priority: 13,
+    priority: 15,
     // Same as setup.py minus `build`: `pip install -e .` isn't a build, and backends differ.
     commands: {
       test: "pytest",
@@ -277,7 +303,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
       check: "ruff check .",
     },
     verifyBinary: "python3",
-    // Hatch projects (same indicator, priority 11) get the Hatch stack instead.
+    // Hatch projects (same indicator, priority 13) get the Hatch stack instead.
     checkIndicator: async (dir: string) => {
       try {
         return !(await Bun.file(`${dir}/pyproject.toml`).text()).includes("[tool.hatch");
@@ -290,7 +316,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
     name: "Gradle",
     indicator: "gradlew",
     indicatorVariants: ["build.gradle", "build.gradle.kts"],
-    priority: 14,
+    priority: 16,
     commands: {
       build: "./gradlew assemble",
       test: "./gradlew test",
@@ -304,7 +330,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   maven: {
     name: "Maven",
     indicator: "pom.xml",
-    priority: 15,
+    priority: 17,
     commands: {
       build: "mvn package -DskipTests",
       test: "mvn test",
@@ -319,7 +345,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   docker: {
     name: "Docker",
     indicator: "docker-compose.yml",
-    priority: 16,
+    priority: 18,
     commands: {
       dev: "docker compose up",
       build: "docker compose build",
@@ -365,30 +391,6 @@ async function readPackageJsonScripts(dir: string): Promise<Record<string, strin
   }
 }
 
-/** Makefile names in GNU make's own lookup order. */
-const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
-
-/**
- * The Makefile `make` would read in `dir`, with its text. Matched against the real
- * directory listing so a case-insensitive filesystem reports the file's actual name.
- */
-export async function readMakefile(dir: string): Promise<{ path: string; text: string } | null> {
-  let entries: string[];
-  try {
-    entries = await readdir(dir);
-  } catch {
-    return null;
-  }
-  const name = MAKEFILE_NAMES.find((n) => entries.includes(n));
-  if (!name) return null;
-  try {
-    const path = `${dir}/${name}`;
-    return { path, text: await Bun.file(path).text() };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Explicit target names, in file order. A target line starts at column 0 and may
  * declare several targets (`build test: deps`); `.PHONY:`, pattern rules (`%.o:`),
@@ -402,6 +404,45 @@ export function parseMakefileTargets(text: string): string[] {
     for (const name of match[1]!.split(/[ \t]+/)) if (!names.includes(name)) names.push(name);
   }
   return names;
+}
+
+/**
+ * Public recipe and alias names in a justfile, in file order. `_name` and `[private]`
+ * recipes are skipped, as `just --list` does. Parameter defaults may contain colons
+ * inside quotes (`serve addr="0.0.0.0:80":`); `:=` assignments don't match.
+ * Recipes from `import` and `mod` files aren't seen.
+ */
+export function parseJustfileRecipes(text: string): string[] {
+  const names = new Set<string>();
+  for (const match of text.matchAll(
+    /^((?:\[.*\][ \t]*\r?\n)*)(?:alias[ \t]+([A-Za-z][\w-]*)[ \t]*:=|@?([A-Za-z][\w-]*)(?:[ \t]+(?:[^:'"`#\r\n]|'[^'\n]*'|"(?:\\.|[^"\\\n])*"|`[^`\n]*`)*)?:(?!=))/gm,
+  )) {
+    if (/[[,]\s*private\s*[\],]/.test(match[1]!)) continue;
+    names.add((match[2] ?? match[3])!);
+  }
+  return [...names];
+}
+
+/**
+ * Public task names and aliases in a Taskfile, in file order. `internal: true` tasks
+ * can't be run from the command line and wildcard names (`start:*`) need a value, so
+ * both are skipped. Tasks from `includes` aren't seen.
+ */
+export function parseTaskfileTasks(text: string): string[] {
+  let tasks: unknown;
+  try {
+    tasks = (Bun.YAML.parse(text) as { tasks?: unknown } | null)?.tasks;
+  } catch {
+    return [];
+  }
+  if (!tasks || typeof tasks !== "object" || Array.isArray(tasks)) return [];
+  const names = new Set<string>();
+  for (const [name, task] of Object.entries(tasks)) {
+    if (task?.internal === true) continue;
+    const aliases = Array.isArray(task?.aliases) ? task.aliases.map(String) : [];
+    for (const n of [name, ...aliases]) if (!n.includes("*")) names.add(n);
+  }
+  return [...names];
 }
 
 /**
@@ -433,22 +474,82 @@ export async function checkPackageJsonScripts(
   return available;
 }
 
-export async function checkMakefileTargets(
-  dir: string,
-  targets: CommandName[],
-): Promise<Set<CommandName>> {
-  const makefile = await readMakefile(dir);
-  if (!makefile) return new Set();
-  const defined = new Set(parseMakefileTargets(makefile.text));
-  return new Set(targets.filter((t) => defined.has(t)));
-}
-
 /** All `scripts` entries in package.json, name → script body — not filtered to the catalog. */
 export async function getAllPackageJsonScripts(dir: string): Promise<Record<string, string>> {
   return readPackageJsonScripts(dir);
 }
 
-/** All Makefile targets, name → `make <name>` — not filtered to the catalog. */
-export function makefileTargetMap(text: string): Record<string, string> {
-  return Object.fromEntries(parseMakefileTargets(text).map((name) => [name, `make ${name}`]));
+interface TaskRunnerSpec {
+  /** File names in the tool's own lookup order. */
+  files: string[];
+  /** What the tool calls an entry in its file. */
+  noun: string;
+  parse: (text: string) => string[];
+}
+
+/** Stacks whose commands are whatever the project's own task file defines. */
+export const TASK_RUNNERS = {
+  make: {
+    files: ["GNUmakefile", "makefile", "Makefile"],
+    noun: "target",
+    parse: parseMakefileTargets,
+  },
+  just: {
+    files: ["justfile", "Justfile", ".justfile"],
+    noun: "recipe",
+    parse: parseJustfileRecipes,
+  },
+  task: {
+    files: TASKFILE_NAMES,
+    noun: "task",
+    parse: parseTaskfileTasks,
+  },
+} satisfies Partial<Record<StackType, TaskRunnerSpec>>;
+
+export type TaskRunner = keyof typeof TASK_RUNNERS;
+
+export function isTaskRunner(stack: StackType): stack is TaskRunner {
+  return stack in TASK_RUNNERS;
+}
+
+/**
+ * The task file `runner` would read in `dir`, with its text. Matched against the real
+ * directory listing so a case-insensitive filesystem reports the file's actual name.
+ */
+export async function readTaskFile(
+  runner: TaskRunner,
+  dir: string,
+): Promise<{ path: string; text: string } | null> {
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return null;
+  }
+  const name = TASK_RUNNERS[runner].files.find((n) => entries.includes(n));
+  if (!name) return null;
+  try {
+    const path = `${dir}/${name}`;
+    return { path, text: await Bun.file(path).text() };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkTaskFileTargets(
+  runner: TaskRunner,
+  dir: string,
+  targets: CommandName[],
+): Promise<Set<CommandName>> {
+  const file = await readTaskFile(runner, dir);
+  if (!file) return new Set();
+  const defined = new Set(TASK_RUNNERS[runner].parse(file.text));
+  return new Set(targets.filter((t) => defined.has(t)));
+}
+
+/** All entries in a task file, name → `<runner> <name>` — not filtered to the catalog. */
+export function taskFileTargetMap(runner: TaskRunner, text: string): Record<string, string> {
+  return Object.fromEntries(
+    TASK_RUNNERS[runner].parse(text).map((name) => [name, `${runner} ${name}`]),
+  );
 }

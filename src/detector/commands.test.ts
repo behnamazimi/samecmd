@@ -1,7 +1,7 @@
 import { describe, test, expect, afterEach } from "bun:test";
 import {
   resolveCommands,
-  resolveMakeCommand,
+  resolveTaskRunnerCommand,
   resolveStackOverride,
   findFallbackCommand,
 } from "./commands";
@@ -44,10 +44,11 @@ describe("resolveCommands", () => {
   });
 });
 
-describe("resolveMakeCommand", () => {
+describe("resolveTaskRunnerCommand", () => {
   test("target present resolves directly", async () => {
     const warnings: string[] = [];
-    const result = await resolveMakeCommand(
+    const result = await resolveTaskRunnerCommand(
+      "make",
       "test",
       "make test",
       new Set(["test"]),
@@ -61,7 +62,8 @@ describe("resolveMakeCommand", () => {
 
   test("falls back when target is absent and no other indicator resolves it", async () => {
     const warnings: string[] = [];
-    const result = await resolveMakeCommand(
+    const result = await resolveTaskRunnerCommand(
+      "make",
       "test",
       "make test",
       new Set(),

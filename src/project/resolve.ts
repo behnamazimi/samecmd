@@ -8,8 +8,9 @@ import {
 import {
   COMMAND_CATALOG,
   getAllPackageJsonScripts,
-  makefileTargetMap,
-  readMakefile,
+  isTaskRunner,
+  readTaskFile,
+  taskFileTargetMap,
   type StackType,
 } from "../detector/stacks";
 import { formatWarning } from "../cli-ui";
@@ -48,7 +49,7 @@ export interface ProjectContext {
   configPath: string | null;
   /** samecmd.yml's trust source — evaluated trust state plus accepted/skipped commands; null when it has no commands. */
   configSource: EvaluatedTrustSource | null;
-  /** This project's package.json/Makefile scripts trust source; null when disabled or none exist. */
+  /** This project's package.json/task file scripts trust source; null when disabled or none exist. */
   scriptsSource: EvaluatedTrustSource | null;
 }
 
@@ -64,16 +65,45 @@ export interface ResolveOptions {
   scriptsEnabled?: boolean;
 }
 
-/** Builds the script-command source for a common stack, or null if that stack has none. */
-function scriptCommandsSource(
+interface ScriptCommandsSource {
+  label: string;
+  path: string;
+  /** Name → script body (or the runner invocation, for task files). */
+  entries: Record<string, string>;
+  /**
+   * What trust is pinned to: package.json's script bodies, or the whole task file —
+   * a recipe edit must re-prompt even though the target names didn't change.
+   */
+  trustContent: string;
+  buildCmd: (name: string) => string;
+}
+
+/** Reads the script-command source for a common stack, or null if that stack has none. */
+async function scriptCommandsSource(
   stack: StackType,
-): { pathSuffix: string; buildCmd: (name: string) => string } | null {
+  projectRoot: string,
+): Promise<ScriptCommandsSource | null> {
   if (stack.startsWith("node-")) {
     const pm = stack.slice("node-".length);
-    return { pathSuffix: "package.json", buildCmd: (name) => `${pm} run ${name}` };
+    const entries = await getAllPackageJsonScripts(projectRoot);
+    return {
+      label: "package.json",
+      path: `${projectRoot}/package.json`,
+      entries,
+      trustContent: JSON.stringify(entries),
+      buildCmd: (name) => `${pm} run ${name}`,
+    };
   }
-  if (stack === "make") {
-    return { pathSuffix: "Makefile", buildCmd: (name) => `make ${name}` };
+  if (isTaskRunner(stack)) {
+    const file = await readTaskFile(stack, projectRoot);
+    if (!file) return null;
+    return {
+      label: { make: "makefile", just: "justfile", task: "Taskfile" }[stack],
+      path: file.path,
+      entries: taskFileTargetMap(stack, file.text),
+      trustContent: file.text,
+      buildCmd: (name) => `${stack} ${name}`,
+    };
   }
   return null;
 }
@@ -177,50 +207,33 @@ export async function resolveProject(
   let scriptsSource: EvaluatedTrustSource | null = null;
 
   if (opts.scriptsEnabled && common.detectedStack) {
-    const source = scriptCommandsSource(common.detectedStack);
-    if (source) {
-      let sourcePath = `${common.projectRoot}/${source.pathSuffix}`;
-      let allEntries: Record<string, string>;
-      // What trust is pinned to: package.json's script bodies, or the whole Makefile —
-      // a recipe edit must re-prompt even though the target names didn't change.
-      let trustContent: string;
-      if (source.pathSuffix === "package.json") {
-        allEntries = await getAllPackageJsonScripts(common.projectRoot);
-        trustContent = JSON.stringify(allEntries);
-      } else {
-        const makefile = await readMakefile(common.projectRoot);
-        if (makefile) sourcePath = makefile.path;
-        allEntries = makefile ? makefileTargetMap(makefile.text) : {};
-        trustContent = makefile?.text ?? "";
-      }
+    const source = await scriptCommandsSource(common.detectedStack, common.projectRoot);
+    if (source && Object.keys(source.entries).length > 0) {
+      // Commons (catalog/yml) win over same-named scripts — filtered out before the
+      // trust check entirely, so a shadowed script never appears in accepted/skipped.
+      const candidateEntries: TrustSourceEntry[] = Object.entries(source.entries)
+        .filter(([name]) => !commandMap.has(name))
+        .map(([name, body]) => ({ name, cmd: source.buildCmd(name), body }));
 
-      if (Object.keys(allEntries).length > 0) {
-        // Commons (catalog/yml) win over same-named scripts — filtered out before the
-        // trust check entirely, so a shadowed script never appears in accepted/skipped.
-        const candidateEntries: TrustSourceEntry[] = Object.entries(allEntries)
-          .filter(([name]) => !commandMap.has(name))
-          .map(([name, body]) => ({ name, cmd: source.buildCmd(name), body }));
+      scriptsSource = await evaluateTrustSource({
+        origin: "script",
+        label: source.label,
+        path: source.path,
+        content: source.trustContent,
+        namePattern: SCRIPT_COMMAND_NAME_PATTERN,
+        entries: candidateEntries,
+      });
+      warnings.push(...scriptsSource.skipped.map((s) => s.warning));
 
-        scriptsSource = await evaluateTrustSource({
-          origin: "script",
-          label: source.pathSuffix === "package.json" ? "package.json" : "makefile",
-          path: sourcePath,
-          content: trustContent,
-          namePattern: SCRIPT_COMMAND_NAME_PATTERN,
-          entries: candidateEntries,
-        });
-        warnings.push(...scriptsSource.skipped.map((s) => s.warning));
-
-        if (scriptsSource.trust === "trusted" || opts.includeDistrusted === true) {
-          for (const entry of scriptsSource.accepted) {
-            commandMap.set(entry.name, {
-              name: entry.name,
-              cmd: entry.cmd,
-              body: entry.body,
-              source: "custom",
-              origin: "script",
-            });
-          }
+      if (scriptsSource.trust === "trusted" || opts.includeDistrusted === true) {
+        for (const entry of scriptsSource.accepted) {
+          commandMap.set(entry.name, {
+            name: entry.name,
+            cmd: entry.cmd,
+            body: entry.body,
+            source: "custom",
+            origin: "script",
+          });
         }
       }
     }

@@ -12,7 +12,7 @@ export interface TrustSourceEntry {
 
 export interface TrustSourceSpec {
   origin: "config" | "script";
-  /** Display label — "samecmd.yml", "package.json", or "makefile". */
+  /** Display label — "samecmd.yml", "package.json", "makefile", "justfile", or "Taskfile". */
   label: string;
   path: string;
   content: string;

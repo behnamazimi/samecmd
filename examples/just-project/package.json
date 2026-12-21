@@ -1,0 +1,7 @@
+{
+  "name": "just-project",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Starting dev server with npm...'"
+  }
+}

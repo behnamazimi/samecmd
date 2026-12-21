@@ -1,0 +1,27 @@
+# `dev` isn't defined here, so it falls back to the package.json script.
+# `fmt` is an alias, and `_setup` and `seed` are private: neither is ever listed.
+set shell := ["sh", "-c"]
+
+image := "example:latest"
+
+alias fmt := format
+
+build: _setup
+    @echo "Building {{image}} with just..."
+
+# Default values may contain colons
+test *args="--addr=0.0.0.0:80": _setup
+    @echo "Testing with just: {{args}}"
+
+@format:
+    echo "Formatting with just..."
+
+deploy env:
+    @echo "Deploying to {{env}}..."
+
+[private]
+seed:
+    @echo "Seeding..."
+
+_setup:
+    @true

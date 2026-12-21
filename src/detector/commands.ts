@@ -2,9 +2,12 @@ import {
   STACK_DEFINITIONS,
   COMMAND_CATALOG,
   checkPackageJsonScripts,
-  checkMakefileTargets,
+  checkTaskFileTargets,
+  isTaskRunner,
   sortByPriority,
+  TASK_RUNNERS,
   type StackType,
+  type TaskRunner,
   type CommandName,
   type StackDefinition,
 } from "./stacks";
@@ -25,8 +28,10 @@ export async function resolveCommands(
     ? await checkPackageJsonScripts(projectRoot, commandNames)
     : null;
 
-  const availableTargets =
-    primaryStack === "make" ? await checkMakefileTargets(projectRoot, commandNames) : null;
+  const taskRunner = isTaskRunner(primaryStack) ? primaryStack : null;
+  const availableTargets = taskRunner
+    ? await checkTaskFileTargets(taskRunner, projectRoot, commandNames)
+    : null;
 
   for (const cmdName of commandNames) {
     const baseCmd = primaryStackDef.commands[cmdName];
@@ -38,8 +43,9 @@ export async function resolveCommands(
       continue;
     }
 
-    if (availableTargets) {
-      const resolved = await resolveMakeCommand(
+    if (taskRunner && availableTargets) {
+      const resolved = await resolveTaskRunnerCommand(
+        taskRunner,
         cmdName,
         baseCmd,
         availableTargets,
@@ -69,7 +75,8 @@ export function resolveNodeCommand(
   return { name: cmdName, cmd };
 }
 
-export async function resolveMakeCommand(
+export async function resolveTaskRunnerCommand(
+  runner: TaskRunner,
   cmdName: CommandName,
   baseCmd: string,
   availableTargets: Set<CommandName>,
@@ -83,7 +90,9 @@ export async function resolveMakeCommand(
   const fallback = await findFallbackCommand(cmdName, allIndicators, projectRoot, warnings);
   if (fallback) {
     warnings.push(
-      formatNote(`Makefile found but has no '${cmdName}' target. Falling back to ${fallback.cmd}.`),
+      formatNote(
+        `${STACK_DEFINITIONS[runner].indicator} found but has no '${cmdName}' ${TASK_RUNNERS[runner].noun}. Falling back to ${fallback.cmd}.`,
+      ),
     );
     return fallback;
   }
@@ -127,6 +136,11 @@ export async function findFallbackCommand(
       const resolved = resolveNodeCommand(cmdName, cmd, availableScripts);
       if (!resolved) continue;
       return resolved;
+    }
+
+    if (isTaskRunner(stack)) {
+      const targets = await checkTaskFileTargets(stack, projectRoot, [cmdName]);
+      if (!targets.has(cmdName)) continue;
     }
 
     return resolveStackOverride(stack, cmdName, cmd, warnings);
