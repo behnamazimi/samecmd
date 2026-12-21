@@ -1,6 +1,7 @@
 import { loadProjectContext, type ProjectContext, type ResolvedCommand } from "../project/resolve";
 import { promptTrustAndPersist } from "../trust/source";
 import { log, output, formatRunHeader } from "../cli-ui";
+import { shellQuote } from "../shell-quote";
 import { getVersion } from "../constants";
 import { bunProcessExecutor, type ProcessExecutor } from "./executor";
 
@@ -30,10 +31,6 @@ async function ensureSourceTrustedForRun(
 /** A body that references its own args ($@, $*, $1…$9) places them itself instead of having them appended. */
 const PLACES_OWN_ARGS = /\$\{?[@*1-9]/;
 
-function shellQuote(arg: string): string {
-  return /^[A-Za-z0-9_/.,:=+@%-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
-}
-
 /**
  * Builds the `sh -c` script plus its positional args. User args are never spliced
  * into the script text, so quoting, `$(…)` and `;` reach the tool as literal strings.
@@ -43,10 +40,11 @@ export function buildInvocation(
   userArgs: string[],
 ): { script: string; args: string[]; display: string } {
   const cmd = command.cmd.trimEnd();
-  // npm and Task treat `--flags` after the script name as their own unless they follow `--`.
+  // npm, Composer and Task treat `--flags` after a script name as their own unless they follow
+  // `--`. `npm install` is npm's own command, so its flags go straight through.
   const needsSeparator =
     command.origin !== "config" &&
-    /^(npm|task)\s/.test(cmd) &&
+    /^(npm (run|test|start)|composer run|task)\b/.test(cmd) &&
     userArgs.length > 0 &&
     userArgs[0] !== "--";
   const args = needsSeparator ? ["--", ...userArgs] : userArgs;

@@ -1,0 +1,7 @@
+{
+  // `test` comes from this task; `fmt`, `lint` and the rest are Deno's own commands.
+  "tasks": {
+    "dev": "deno run --watch main.ts",
+    "test": { "command": "deno test --allow-read" },
+  },
+}

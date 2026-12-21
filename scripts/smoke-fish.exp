@@ -1,0 +1,40 @@
+# Drives an interactive fish session for scripts/smoke.sh: sets samecmd up with
+# `samecmd setup`, then types commands and checks what each one prints.
+
+set timeout 15
+set examples [lindex $argv 0]
+
+exec samecmd setup 2>@1
+set config "$env(XDG_CONFIG_HOME)/fish/config.fish"
+exec sh -c "echo 'function fish_prompt; echo -n \"READY> \"; end' >> '$config'"
+
+# Types `cmd` and waits for `want`, which must not appear in `cmd` itself.
+proc check {cmd want} {
+    expect {
+        "READY> " {}
+        timeout { puts "\nFAIL  no prompt before: $cmd"; exit 1 }
+    }
+    # Fish redraws the prompt while it settles; type only once it's idle.
+    sleep 0.3
+    send -- "$cmd\r"
+    expect {
+        -ex $want {}
+        timeout { puts "\nFAIL  '$cmd' never printed '$want'"; exit 1 }
+        eof { puts "\nFAIL  fish exited at: $cmd"; exit 1 }
+    }
+}
+
+spawn fish
+check "cd $examples/just-project; echo in-(basename \$PWD)" "in-just-project"
+check "build" "Building example:latest"
+check "test --flag 'a b'" "Testing with just: --flag a b"
+check "if test -d /tmp; echo builtin-(math 1 + 1); end" "builtin-2"
+check "cd ../go-project; functions -q gen; and echo gen-(math 1 + 1)" "gen-2"
+check "functions -q deploy; or echo gone-(math 1 + 1)" "gone-2"
+check "samecmd config list_on_enter true" "list_on_enter = true"
+check "cd ../make-project" "samecmd common: Make"
+check "samecmd config list_on_enter false" "list_on_enter = false"
+check "cd /; abbr -q test; or echo clean-(math 1 + 1)" "clean-2"
+expect "READY> "
+send "exit\r"
+expect eof

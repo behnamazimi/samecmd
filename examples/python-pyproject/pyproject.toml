@@ -9,3 +9,7 @@ requires-python = ">=3.10"
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
+
+# Only declared tools become commands: `test` and `lint` here, but no `typecheck`.
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff"]

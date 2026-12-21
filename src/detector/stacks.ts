@@ -4,10 +4,13 @@ export type StackType =
   | "make"
   | "just"
   | "task"
+  | "rails"
+  | "laravel"
   | "node-pnpm"
   | "node-yarn"
   | "node-bun"
   | "node-npm"
+  | "deno"
   | "rust"
   | "go"
   | "python-uv"
@@ -16,6 +19,9 @@ export type StackType =
   | "python-hatch"
   | "python-pip"
   | "python-pyproject"
+  | "ruby"
+  | "php"
+  | "dotnet"
   | "gradle"
   | "maven"
   | "docker";
@@ -27,20 +33,22 @@ interface CommandSpec {
 }
 
 export const COMMAND_CATALOG = [
-  { name: "dev", sortOrder: 0, aliases: ["serve", "develop"] },
-  { name: "build", sortOrder: 1, aliases: ["compile", "bundle"] },
-  { name: "gen", sortOrder: 2, aliases: ["generate", "codegen", "graphql:codegen", "proto"] },
-  { name: "test", sortOrder: 3, aliases: ["vitest", "jest", "test:unit", "test:run"] },
+  // Not `install`: that is a real command (/usr/bin/install).
+  { name: "deps", sortOrder: 0 },
+  { name: "dev", sortOrder: 1, aliases: ["serve", "develop"] },
+  { name: "build", sortOrder: 2, aliases: ["compile", "bundle"] },
+  { name: "gen", sortOrder: 3, aliases: ["generate", "codegen", "graphql:codegen", "proto"] },
+  { name: "test", sortOrder: 4, aliases: ["vitest", "jest", "test:unit", "test:run"] },
   {
     name: "e2e",
-    sortOrder: 4,
+    sortOrder: 5,
     aliases: ["test:e2e", "test:integration", "cypress", "playwright", "e2e:run"],
   },
-  { name: "bench", sortOrder: 5, aliases: ["benchmark", "bench:run", "perf"] },
-  { name: "lint", sortOrder: 6, aliases: ["eslint", "biome:check", "lint:check", "biome"] },
+  { name: "bench", sortOrder: 6, aliases: ["benchmark", "bench:run", "perf"] },
+  { name: "lint", sortOrder: 7, aliases: ["eslint", "biome:check", "lint:check", "biome"] },
   {
     name: "fmt",
-    sortOrder: 7,
+    sortOrder: 8,
     aliases: [
       "format",
       "prettier",
@@ -51,28 +59,28 @@ export const COMMAND_CATALOG = [
       "biome:format",
     ],
   },
-  { name: "format", sortOrder: 8 },
-  { name: "prettier", sortOrder: 9 },
+  { name: "format", sortOrder: 9 },
+  { name: "prettier", sortOrder: 10 },
   {
     name: "typecheck",
-    sortOrder: 10,
+    sortOrder: 11,
     aliases: ["check-types", "type-check", "tsc", "types", "type:check"],
   },
-  { name: "check-types", sortOrder: 11 },
-  { name: "check", sortOrder: 12 },
-  { name: "start", sortOrder: 13, aliases: ["preview"] },
-  { name: "clean", sortOrder: 14 },
+  { name: "check-types", sortOrder: 12 },
+  { name: "check", sortOrder: 13 },
+  { name: "start", sortOrder: 14, aliases: ["preview"] },
+  { name: "clean", sortOrder: 15 },
   {
     name: "migrate",
-    sortOrder: 15,
+    sortOrder: 16,
     aliases: ["db:migrate", "migration", "db:up", "migrate:run", "prisma:migrate"],
   },
-  { name: "seed", sortOrder: 16, aliases: ["db:seed", "seed:run", "seed:data", "prisma:seed"] },
-  { name: "storybook", sortOrder: 17 },
-  { name: "storybook-build", sortOrder: 18 },
-  { name: "analyze", sortOrder: 19 },
-  { name: "depcheck", sortOrder: 20 },
-  { name: "docs", sortOrder: 21, aliases: ["docs:dev", "docs:build", "typedoc", "jsdoc"] },
+  { name: "seed", sortOrder: 17, aliases: ["db:seed", "seed:run", "seed:data", "prisma:seed"] },
+  { name: "storybook", sortOrder: 18 },
+  { name: "storybook-build", sortOrder: 19 },
+  { name: "analyze", sortOrder: 20 },
+  { name: "depcheck", sortOrder: 21 },
+  { name: "docs", sortOrder: 22, aliases: ["docs:dev", "docs:build", "typedoc", "jsdoc"] },
 ] as const satisfies readonly CommandSpec[];
 
 export type CommandName = (typeof COMMAND_CATALOG)[number]["name"];
@@ -91,6 +99,10 @@ export interface StackDefinition {
   verifyBinary?: string;
   indicatorVariants?: string[];
   checkIndicator?: (dir: string) => Promise<boolean>;
+  /** For stacks whose indicator has no fixed name (`MyApp.csproj`). */
+  indicatorPattern?: RegExp;
+  /** App frameworks that often sit next to a package.json for assets: commands they lack come from it. */
+  fillsGaps?: boolean;
 }
 
 function makeNodeStack(
@@ -148,19 +160,69 @@ const TASKFILE_NAMES = [
   "taskfile.dist.yaml",
 ];
 
+const isRails = (dir: string) => Bun.file(`${dir}/bin/rails`).exists();
+const isLaravel = (dir: string) => Bun.file(`${dir}/artisan`).exists();
+
 export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   make: makeTaskRunnerStack("Make", "make", "Makefile", 1, ["GNUmakefile", "makefile"]),
   just: makeTaskRunnerStack("just", "just", "justfile", 2, ["Justfile", ".justfile"]),
   task: makeTaskRunnerStack("Task", "task", "Taskfile.yml", 3, TASKFILE_NAMES.slice(1)),
-  "node-pnpm": makeNodeStack("pnpm", "pnpm-lock.yaml", 4),
-  "node-yarn": makeNodeStack("yarn", "yarn.lock", 5),
-  "node-bun": makeNodeStack("bun", "bun.lockb", 6, { indicatorVariants: ["bun.lock"] }),
-  "node-npm": makeNodeStack("npm", "package.json", 7),
+  // Rails and Laravel apps outrank Node, whose package.json there only builds assets. Plain
+  // Ruby and PHP rank below it: a React Native app has a Gemfile too, just for CocoaPods.
+  rails: {
+    name: "Ruby/Rails",
+    indicator: "Gemfile",
+    priority: 4,
+    commands: {
+      deps: "bundle install",
+      dev: "bin/rails server",
+      migrate: "bin/rails db:migrate",
+      seed: "bin/rails db:seed",
+    },
+    verifyBinary: "bundle",
+    checkIndicator: isRails,
+    fillsGaps: true,
+  },
+  laravel: {
+    name: "PHP/Laravel",
+    indicator: "composer.json",
+    priority: 5,
+    commands: {
+      deps: "composer install",
+      dev: "php artisan serve",
+      test: "php artisan test",
+      migrate: "php artisan migrate",
+      seed: "php artisan db:seed",
+    },
+    verifyBinary: "composer",
+    checkIndicator: isLaravel,
+    fillsGaps: true,
+  },
+  "node-pnpm": makeNodeStack("pnpm", "pnpm-lock.yaml", 6),
+  "node-yarn": makeNodeStack("yarn", "yarn.lock", 7),
+  "node-bun": makeNodeStack("bun", "bun.lockb", 8, { indicatorVariants: ["bun.lock"] }),
+  "node-npm": makeNodeStack("npm", "package.json", 9),
+  deno: {
+    name: "Deno",
+    indicator: "deno.json",
+    indicatorVariants: ["deno.jsonc"],
+    priority: 10,
+    commands: {
+      deps: "deno install",
+      test: "deno test",
+      lint: "deno lint",
+      fmt: "deno fmt",
+      typecheck: "deno check .",
+      bench: "deno bench",
+    },
+    verifyBinary: "deno",
+  },
   rust: {
     name: "Rust",
     indicator: "Cargo.toml",
-    priority: 8,
+    priority: 11,
     commands: {
+      deps: "cargo fetch",
       dev: "cargo run",
       build: "cargo build",
       test: "cargo test",
@@ -178,8 +240,9 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   go: {
     name: "Go",
     indicator: "go.mod",
-    priority: 9,
+    priority: 12,
     commands: {
+      deps: "go mod download",
       dev: "go run .",
       build: "go build ./...",
       test: "go test ./...",
@@ -198,71 +261,48 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-uv": {
     name: "Python/uv",
     indicator: "uv.lock",
-    priority: 10,
+    priority: 13,
+    // Tool commands (test, lint, fmt, …) depend on what the project declares: see adapt.ts.
     // No dev/start: a bare `uv run` needs a command, and there's no common one to default to.
     commands: {
+      deps: "uv sync",
       build: "uv build",
-      test: "uv run pytest",
-      lint: "uv run ruff check .",
-      fmt: "uv run ruff format .",
       clean: "rm -rf dist build *.egg-info",
-      typecheck: "uv run mypy .",
-      check: "uv run ruff check .",
-      migrate: "uv run alembic upgrade head",
-      e2e: "uv run pytest -m e2e",
-      bench: "uv run pytest --benchmark-only",
-      docs: "uv run mkdocs serve",
     },
     verifyBinary: "uv",
   },
   "python-pdm": {
     name: "Python/PDM",
     indicator: "pdm.lock",
-    priority: 11,
+    priority: 14,
     commands: {
-      dev: "pdm run dev",
+      deps: "pdm install",
       build: "pdm build",
-      test: "pdm run pytest",
-      lint: "pdm run ruff check .",
-      fmt: "pdm run ruff format .",
       clean: "rm -rf dist build *.egg-info",
-      typecheck: "pdm run mypy .",
-      check: "pdm run ruff check .",
-      migrate: "pdm run migrate",
     },
     verifyBinary: "pdm",
   },
   "python-poetry": {
     name: "Python/Poetry",
     indicator: "poetry.lock",
-    priority: 12,
+    priority: 15,
     commands: {
+      deps: "poetry install",
       build: "poetry build",
-      test: "poetry run pytest",
-      lint: "poetry run ruff check .",
-      fmt: "poetry run ruff format .",
       clean: "rm -rf dist build *.egg-info",
-      typecheck: "poetry run mypy .",
-      check: "poetry run ruff check .",
-      migrate: "poetry run alembic upgrade head",
-      e2e: "poetry run pytest -m e2e",
-      docs: "poetry run mkdocs serve",
     },
     verifyBinary: "poetry",
   },
   "python-hatch": {
     name: "Python/Hatch",
     indicator: "pyproject.toml",
-    priority: 13,
+    priority: 16,
     commands: {
-      dev: "hatch run dev",
       build: "hatch build",
       test: "hatch test",
-      lint: "hatch run lint",
-      fmt: "hatch run fmt",
+      lint: "hatch fmt --check",
+      fmt: "hatch fmt",
       clean: "hatch clean",
-      typecheck: "hatch run typecheck",
-      check: "hatch run check",
     },
     verifyBinary: "hatch",
     checkIndicator: async (dir: string) => {
@@ -277,33 +317,25 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   "python-pip": {
     name: "Python/pip",
     indicator: "setup.py",
-    priority: 14,
+    priority: 17,
     commands: {
+      deps: "python3 -m pip install -e .",
       build: "pip install -e .",
-      test: "pytest",
-      lint: "ruff check .",
-      fmt: "black .",
       clean: "rm -rf dist build *.egg-info",
-      typecheck: "mypy .",
-      check: "ruff check .",
     },
     verifyBinary: "python3",
   },
   "python-pyproject": {
     name: "Python/pyproject",
     indicator: "pyproject.toml",
-    priority: 15,
+    priority: 18,
     // Same as setup.py minus `build`: `pip install -e .` isn't a build, and backends differ.
     commands: {
-      test: "pytest",
-      lint: "ruff check .",
-      fmt: "black .",
+      deps: "python3 -m pip install -e .",
       clean: "rm -rf dist build *.egg-info",
-      typecheck: "mypy .",
-      check: "ruff check .",
     },
     verifyBinary: "python3",
-    // Hatch projects (same indicator, priority 13) get the Hatch stack instead.
+    // Hatch projects (same indicator, priority 16) get the Hatch stack instead.
     checkIndicator: async (dir: string) => {
       try {
         return !(await Bun.file(`${dir}/pyproject.toml`).text()).includes("[tool.hatch");
@@ -312,11 +344,43 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
       }
     },
   },
+  ruby: {
+    name: "Ruby",
+    indicator: "Gemfile",
+    priority: 19,
+    commands: { deps: "bundle install" },
+    verifyBinary: "bundle",
+    checkIndicator: async (dir) => !(await isRails(dir)),
+  },
+  php: {
+    name: "PHP",
+    indicator: "composer.json",
+    priority: 20,
+    commands: { deps: "composer install" },
+    verifyBinary: "composer",
+    checkIndicator: async (dir) => !(await isLaravel(dir)),
+  },
+  dotnet: {
+    name: ".NET",
+    indicator: "*.csproj",
+    indicatorPattern: /\.(slnx?|(cs|fs|vb)proj)$/,
+    priority: 21,
+    // dev/start need a runnable project: see adapt.ts.
+    commands: {
+      deps: "dotnet restore",
+      build: "dotnet build",
+      test: "dotnet test",
+      lint: "dotnet format --verify-no-changes",
+      fmt: "dotnet format",
+      clean: "dotnet clean",
+    },
+    verifyBinary: "dotnet",
+  },
   gradle: {
     name: "Gradle",
     indicator: "gradlew",
     indicatorVariants: ["build.gradle", "build.gradle.kts"],
-    priority: 16,
+    priority: 22,
     commands: {
       build: "./gradlew assemble",
       test: "./gradlew test",
@@ -330,8 +394,9 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   maven: {
     name: "Maven",
     indicator: "pom.xml",
-    priority: 17,
+    priority: 23,
     commands: {
+      deps: "mvn dependency:resolve",
       build: "mvn package -DskipTests",
       test: "mvn test",
       check: "mvn verify",
@@ -345,7 +410,7 @@ export const STACK_DEFINITIONS: Record<StackType, StackDefinition> = {
   docker: {
     name: "Docker",
     indicator: "docker-compose.yml",
-    priority: 18,
+    priority: 24,
     commands: {
       dev: "docker compose up",
       build: "docker compose build",

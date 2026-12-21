@@ -1,14 +1,20 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { log } from "../cli-ui";
-
-type ShellType = "zsh" | "bash";
+import type { ShellType } from "./init";
 
 /** bash login shells read the first of these that exists, and only that one. */
 const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"];
 
+export function fishConfigFile(home = homedir()): string {
+  return join(Bun.env.XDG_CONFIG_HOME || join(home, ".config"), "fish", "config.fish");
+}
+
 /** Every file setup may have written to; teardown cleans them all. */
-const ALL_RC_FILES = [".zshrc", ".bashrc", ...BASH_LOGIN_FILES].map((f) => join(homedir(), f));
+const ALL_RC_FILES = [
+  ...[".zshrc", ".bashrc", ...BASH_LOGIN_FILES].map((f) => join(homedir(), f)),
+  fishConfigFile(),
+];
 
 /**
  * The file bash setup should write to. macOS terminals start login shells, which
@@ -53,6 +59,7 @@ function detectShell(): ShellType | null {
   const shell = Bun.env.SHELL ?? "";
   if (shell.endsWith("zsh")) return "zsh";
   if (shell.endsWith("bash")) return "bash";
+  if (shell.endsWith("fish")) return "fish";
   return null;
 }
 
@@ -95,9 +102,17 @@ export async function runSetup(rcFileOverride?: string): Promise<void> {
     process.exit(1);
   }
 
-  const rcFile =
-    rcFileOverride ?? (shell === "bash" ? await bashRcFile() : join(homedir(), ".zshrc"));
-  const initLine = `eval "$(samecmd init ${shell})"`;
+  const defaultRcFile = {
+    zsh: async () => join(homedir(), ".zshrc"),
+    bash: () => bashRcFile(),
+    fish: async () => fishConfigFile(),
+  }[shell];
+  const rcFile = rcFileOverride ?? (await defaultRcFile());
+  // Fish reads config.fish for scripts too, where samecmd's functions have no place.
+  const initLine =
+    shell === "fish"
+      ? "status is-interactive; and samecmd init fish | source"
+      : `eval "$(samecmd init ${shell})"`;
 
   let existing = "";
   try {

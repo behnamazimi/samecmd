@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { generateActivateScript, functionDefinition } from "./activate";
+import { fishActivateScript, generateActivateScript, functionDefinition } from "./activate";
 
 describe("generateActivateScript", () => {
   // Isolate the trust store (lives under $XDG_CONFIG_HOME/samecmd) so these tests
@@ -131,4 +131,51 @@ describe("generateActivateScript", () => {
       expect(output.match(/SAMECMD/g)?.length).toBe(1);
     });
   }
+});
+
+describe("fishActivateScript", () => {
+  test("builtins and names with a slash become abbreviations; keywords are skipped", () => {
+    const script = fishActivateScript(["dev", "test", "a/b", "and", "test:e2e"]);
+    expect(script).toContain("set -g _SAMECMD_ACTIVE dev test:e2e");
+    expect(script).toContain("set -g _SAMECMD_ABBRS test a/b");
+    expect(script).toContain("abbr -a -g --function _samecmd_expand -- test");
+    expect(script).not.toContain("function test;");
+    expect(script).not.toMatch(/\band\b/);
+  });
+
+  test.skipIf(!Bun.which("fish"))(
+    "fish: functions change with the project, `test` stays a builtin",
+    async () => {
+      const script = [
+        fishActivateScript(["dev", "bench", "test", "test:e2e"], false),
+        fishActivateScript(["dev", "a/b"], false),
+        "functions -q dev; and echo has-dev",
+        "functions -q bench; or echo no-bench",
+        "functions -q test:e2e; or echo no-e2e",
+        "abbr -q test; or echo no-test-abbr",
+        "abbr -q a/b; and echo has-slash-abbr",
+        fishActivateScript(["test"], false),
+        "abbr -q test; and echo has-test-abbr",
+        "test -n x; and echo builtin-test",
+      ].join("\n");
+      const proc = Bun.spawn(["fish", "--no-config", "-c", script], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      expect(stderr).toBe("");
+      expect(stdout.trim().split("\n")).toEqual([
+        "has-dev",
+        "no-bench",
+        "no-e2e",
+        "no-test-abbr",
+        "has-slash-abbr",
+        "has-test-abbr",
+        "builtin-test",
+      ]);
+    },
+  );
 });

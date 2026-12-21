@@ -1,7 +1,8 @@
 import { loadProjectContext } from "../project/resolve";
 import { isDirectoryIgnored } from "../config/system";
 import { err, log, trustReason } from "../cli-ui";
-import { SHELL_BUILTINS } from "../constants";
+import { FISH_BUILTINS, FISH_KEYWORDS, SHELL_BUILTINS } from "../constants";
+import type { ShellType } from "./init";
 
 // Bare `for cmd in $_SAMECMD_ACTIVE` only word-splits in bash — zsh doesn't split
 // unquoted parameter expansions by default (SH_WORD_SPLIT is off), so the whole
@@ -11,7 +12,10 @@ import { SHELL_BUILTINS } from "../constants";
 const UNREGISTER_PREVIOUS_COMMANDS =
   'for cmd in $(printf \'%s\' "$_SAMECMD_ACTIVE"); do unfunction "$cmd" 2>/dev/null || unset -f "$cmd" 2>/dev/null; done';
 
-export async function generateActivateScript(startup = false): Promise<string> {
+export async function generateActivateScript(
+  startup = false,
+  shell: ShellType = "zsh",
+): Promise<string> {
   // includeDistrusted: register shell functions for every command (including
   // samecmd.yml ones) so typing any of them reaches `samecmd run`, which gates
   // execution behind a trust prompt when the file isn't trusted.
@@ -44,7 +48,15 @@ export async function generateActivateScript(startup = false): Promise<string> {
     !context.projectRoot ||
     context.commands.length === 0
   ) {
-    return generateDeactivateScript();
+    return shell === "fish" ? FISH_UNREGISTER : generateDeactivateScript();
+  }
+
+  const listOnEnter = systemConfig.list_on_enter === true && !startup;
+  if (shell === "fish") {
+    return fishActivateScript(
+      context.commands.map((c) => c.name),
+      listOnEnter,
+    );
   }
 
   const lines: string[] = [];
@@ -58,7 +70,7 @@ export async function generateActivateScript(startup = false): Promise<string> {
     lines.push(functionDefinition(command.name));
   }
 
-  if (systemConfig.list_on_enter && !startup) {
+  if (listOnEnter) {
     lines.push("samecmd list");
     lines.push(
       `echo "\\033[2m  run 'samecmd config list_on_enter false' to turn this output off\\033[0m"`,
@@ -81,6 +93,46 @@ export function functionDefinition(name: string): string {
     'if [ -n "${ZSH_VERSION-}" ]; then [[ $ZSH_EVAL_CONTEXT == toplevel:shfunc ]]; else [[ ${#FUNCNAME[@]} -eq 1 ]]; fi';
   const fallThrough = `if [ -n "\${ZSH_VERSION-}" ] && (( \${+builtins[${name}]} )); then builtin ${name} "$@"; else command ${name} "$@"; fi; return`;
   return `function ${name}() { ${typedAtPrompt} || { ${fallThrough}; }; ${run}; }`;
+}
+
+const FISH_UNREGISTER = `for cmd in $_SAMECMD_ACTIVE
+    functions -e -- $cmd
+end
+for cmd in $_SAMECMD_ABBRS
+    abbr -e -- $cmd
+end
+set -g _SAMECMD_ACTIVE
+set -g _SAMECMD_ABBRS`;
+
+/**
+ * Commands become functions, except names a fish function can't safely have: builtins, and
+ * names with a `/`. Those become abbreviations, which expand to `samecmd run` only when
+ * typed at the prompt (`_samecmd_expand` in init.ts decides).
+ */
+export function fishActivateScript(names: string[], listOnEnter = false): string {
+  const usable = names.filter((n) => !FISH_KEYWORDS.has(n));
+  const isAbbr = (n: string) => FISH_BUILTINS.has(n) || n.includes("/");
+  const abbrs = usable.filter(isAbbr);
+  const functions = usable.filter((n) => !isAbbr(n));
+
+  const lines = [
+    FISH_UNREGISTER,
+    `set -g _SAMECMD_ACTIVE ${functions.join(" ")}`,
+    `set -g _SAMECMD_ABBRS ${abbrs.join(" ")}`,
+    ...functions.map((n) => `function ${n}; command samecmd run ${n} -- $argv; end`),
+    // `--function` needs fish 3.6; older versions get the plain expansion.
+    ...abbrs.map(
+      (n) =>
+        `abbr -a -g --function _samecmd_expand -- ${n} 2>/dev/null; or abbr -a -g -- ${n} 'samecmd run ${n} --'`,
+    ),
+  ];
+  if (listOnEnter) {
+    lines.push(
+      "command samecmd list",
+      `printf "\\033[2m  run 'samecmd config list_on_enter false' to turn this output off\\033[0m\\n"`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function generateDeactivateScript(): string {

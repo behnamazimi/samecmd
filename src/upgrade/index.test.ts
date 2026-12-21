@@ -271,3 +271,14 @@ describe("helpers", () => {
     expect(sums.size).toBe(2);
   });
 });
+
+test("a Homebrew install is left for Homebrew to upgrade", async () => {
+  const cellar = join(dir, "Cellar/samecmd/0.1.1/bin");
+  await mkdir(cellar, { recursive: true });
+  await Bun.write(join(cellar, "samecmd"), "old binary v0.1.1");
+  const link = join(dir, "samecmd-link");
+  await symlink(join(cellar, "samecmd"), link);
+  expect(await runUpgrade(undefined, deps({ execPath: link }))).toBe(1);
+  expect(stderr.join("")).toContain("brew upgrade samecmd");
+  expect(await Bun.file(join(cellar, "samecmd")).text()).toBe("old binary v0.1.1");
+});

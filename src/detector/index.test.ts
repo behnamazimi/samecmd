@@ -104,15 +104,20 @@ describe("detectProject", () => {
 
   test("go lint resolves based on golangci-lint availability", async () => {
     const exampleDir = resolve(__dirname, "../../examples/go-project");
-    const result = await detectProject(exampleDir);
-
-    const lintCmd = result.commands.find((c) => c.name === "lint");
-    expect(lintCmd).toBeDefined();
-    if (Bun.which("golangci-lint")) {
-      expect(lintCmd!.cmd).toBe("golangci-lint run");
-    } else {
-      expect(lintCmd!.cmd).toBe("go vet ./...");
+    let installed = ["go", "golangci-lint"];
+    const which = spyOn(Bun, "which").mockImplementation((bin) =>
+      installed.includes(bin) ? `/bin/${bin}` : null,
+    );
+    const lint = (r: Awaited<ReturnType<typeof detectProject>>) =>
+      r.commands.find((c) => c.name === "lint")?.cmd;
+    try {
+      expect(lint(await detectProject(exampleDir))).toBe("golangci-lint run");
+      installed = ["go"];
+      const result = await detectProject(exampleDir);
+      expect(lint(result)).toBe("go vet ./...");
       expect(result.warnings.some((w) => w.includes("golangci-lint"))).toBe(true);
+    } finally {
+      which.mockRestore();
     }
   });
 });
@@ -280,6 +285,7 @@ describe("detectProject with task runners", () => {
     const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
     expect(result.detectedStack).toBe("just");
     expect(cmds(result)).toEqual({
+      deps: "npm install",
       dev: "npm run dev",
       build: "just build",
       test: "just test",
@@ -305,7 +311,7 @@ describe("detectProject with task runners", () => {
     installOnly("npm");
     const result = await detectProject(resolve(__dirname, "../../examples/just-project"));
     expect(result.detectedStack).toBe("node-npm");
-    expect(cmds(result)).toEqual({ dev: "npm run dev" });
+    expect(cmds(result)).toEqual({ deps: "npm install", dev: "npm run dev" });
     expect(result.warnings.join("\n")).toContain("'just' is not installed");
   });
 
@@ -323,6 +329,10 @@ describe("detectProject with task runners", () => {
     await Bun.write(join(dir, "ws/pkg/justfile"), "build:\n  echo\n");
     await Bun.write(join(dir, "ws/pkg/package.json"), '{"scripts":{"dev":"vite"}}');
     const result = await detectProject(join(dir, "ws/pkg"));
-    expect(cmds(result)).toEqual({ dev: "pnpm run dev", build: "just build" });
+    expect(cmds(result)).toEqual({
+      deps: "pnpm install",
+      dev: "pnpm run dev",
+      build: "just build",
+    });
   });
 });

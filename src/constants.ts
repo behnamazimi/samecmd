@@ -26,6 +26,23 @@ export const SHELL_BUILTINS = new Set(
   ).split(" "),
 );
 
+/**
+ * Fish builtins a command may share a name with. Fish refuses to define some of them as
+ * functions (`test`), and has no way to tell a typed call from a scripted one for the
+ * rest, so activate.ts uses an abbreviation, which only expands when typed.
+ * Regenerate with: fish -c 'builtin -n'
+ */
+export const FISH_BUILTINS = new Set(
+  (
+    "abbr argparse bg bind block breakpoint cd commandline complete contains count disown " +
+    "emit fg fish_indent fish_key_reader functions history jobs math path pwd random realpath " +
+    "status string test type ulimit wait"
+  ).split(" "),
+);
+
+/** Fish keywords: neither a function nor an abbreviation can stand in for these. */
+export const FISH_KEYWORDS = new Set(["and", "begin", "break", "continue", "not", "or", "switch"]);
+
 /** Shell syntax: a function with one of these names can't be called normally. */
 const RESERVED_WORDS = [
   "case",

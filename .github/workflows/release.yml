@@ -70,3 +70,20 @@ jobs:
             --title "v$VERSION" \
             --generate-notes \
             bin/* install.sh
+
+  update-tap:
+    needs: [check-version, build-and-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Ask the Homebrew tap to pick up this release
+        env:
+          # Fine-grained token limited to homebrew-tap with "Actions: read and write".
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so the Homebrew tap was not updated."
+            exit 0
+          fi
+          gh workflow run update-samecmd.yml --repo behnamazimi/homebrew-tap --ref main

@@ -118,6 +118,15 @@ export async function runUpgrade(
       );
     }
 
+    // Resolve symlinks so the real file is replaced, not a link pointing at it.
+    const binary = await realpath(deps.execPath);
+    if (binary.includes("/Cellar/")) {
+      throw new UpgradeError(
+        "This samecmd was installed with Homebrew, so Homebrew has to upgrade it.",
+        "Run: brew upgrade samecmd",
+      );
+    }
+
     const asset = assetName(deps.platform, deps.arch);
     if (!asset) {
       throw new UpgradeError(`No samecmd build exists for ${deps.platform}-${deps.arch}.`);
@@ -169,8 +178,6 @@ export async function runUpgrade(
       );
     }
 
-    // Resolve symlinks so the real file is replaced, not a link pointing at it.
-    const binary = await realpath(deps.execPath);
     const isWindows = deps.platform === "win32";
     // Same directory as the binary, so the final rename stays on one filesystem (atomic).
     tmp = join(dirname(binary), `.samecmd-upgrade-${process.pid}${isWindows ? ".exe" : ""}`);
