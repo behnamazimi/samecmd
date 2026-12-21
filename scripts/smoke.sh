@@ -244,10 +244,10 @@ smoke_rails() {
 	ruby -e 'exit(RUBY_VERSION >= "3.2")' || needs "ruby-3.2-or-newer"
 	export GEM_HOME="$WORK/gems" PATH="$WORK/gems/bin:$PATH"
 	gem install --silent --no-document rails || exit 1
-	rails new app --minimal --quiet || exit 1
+	rails new app --minimal --no-skip-rubocop --quiet || exit 1
 	cd app || exit 1
-	listed lint
 	expect "bundle install" "Bundle complete" deps
+	expect "bundle exec rubocop" "no offenses" lint
 	expect "bin/rails db:migrate" "" migrate
 	expect "bin/rails test" "0 failures" test
 }
