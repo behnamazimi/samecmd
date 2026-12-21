@@ -63,11 +63,10 @@ Installs the prebuilt binary for your platform from the [latest release](https:/
 ### Homebrew
 
 ```bash
-brew tap behnamazimi/samecmd https://github.com/behnamazimi/samecmd
-brew install behnamazimi/samecmd/samecmd
+brew install behnamazimi/tap/samecmd
 ```
 
-Use the full name: Homebrew refuses short names from taps you haven't trusted. Upgrade with `brew upgrade samecmd` instead of `samecmd upgrade`.
+Upgrade with `brew upgrade samecmd` instead of `samecmd upgrade`.
 
 ### From source
 

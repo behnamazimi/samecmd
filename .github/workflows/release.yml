@@ -71,17 +71,19 @@ jobs:
             --generate-notes \
             bin/* install.sh
 
-      # main only takes pull requests, so the formula goes to a branch. Merging it is what
-      # makes `brew upgrade samecmd` see this release.
-      - name: Push the Homebrew formula branch
+  update-tap:
+    needs: [check-version, build-and-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Ask the Homebrew tap to pick up this release
         env:
-          VERSION: ${{ needs.check-version.outputs.version }}
+          # Fine-grained token limited to homebrew-tap with "Actions: read and write".
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          BRANCH="homebrew-v$VERSION"
-          scripts/homebrew-formula.sh "$VERSION" bin/SHA256SUMS > Formula/samecmd.rb
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git commit -m "Update Homebrew formula to $VERSION" Formula/samecmd.rb
-          git push --force origin "$BRANCH"
-          echo "Open the formula pull request: https://github.com/${{ github.repository }}/compare/$BRANCH?expand=1" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so the Homebrew tap was not updated."
+            exit 0
+          fi
+          gh workflow run update-samecmd.yml --repo behnamazimi/homebrew-tap --ref main

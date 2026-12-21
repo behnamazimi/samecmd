@@ -2,7 +2,7 @@
 
 build:
 	@mkdir -p bin
-	@bun build --compile src/cli.ts --outfile bin/samecmd
+	@bun run build
 
 build-all:
 	@./scripts/build-all.sh

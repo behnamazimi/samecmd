@@ -117,6 +117,7 @@ info ""
 HOOK_FILE=""
 for rc in .zshrc .bashrc .bash_profile .bash_login .profile .config/fish/config.fish; do
 	if [ -f "$HOME/$rc" ] && grep -q "samecmd init" "$HOME/$rc" 2>/dev/null; then
+		# shellcheck disable=SC2088 # shown to the user, never opened
 		HOOK_FILE="~/$rc"
 		break
 	fi

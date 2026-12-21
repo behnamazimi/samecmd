@@ -27,7 +27,10 @@ for platform in "${PLATFORMS[@]}"; do
 	esac
 
 	printf 'Building %s...\n' "$platform"
-	bun build --compile --target="bun-${platform}" src/cli.ts --outfile "$outfile"
+	# Without the autoload flags, the binary runs `preload` scripts from the bunfig.toml of
+	# whatever folder you cd into, and passes that folder's .env to every command.
+	bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
+		--target="bun-${platform}" src/cli.ts --outfile "$outfile"
 done
 
 printf '\033[32m✓ Built binaries for all platforms in bin/\033[0m\n'
