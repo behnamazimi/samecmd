@@ -14,6 +14,9 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SAMECMD="${SAMECMD:-$ROOT/bin/samecmd}"
+# Output is matched as plain text; CI runners may force color on.
+export NO_COLOR=1
+unset FORCE_COLOR
 STACKS=(isolation just task uv poetry pdm hatch deno php laravel ruby rails dotnet go rust maven gradle fish)
 
 # ─── Helpers ────────────────────────────────────────────────────────────────

@@ -54,10 +54,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      # The runner image already has Go, Rust, .NET, PHP, Ruby, Maven and Gradle.
+      # The runner image already has Go, Rust, .NET, PHP, Ruby (without Bundler), Maven and Gradle.
       - name: Install the other tools
         run: |
-          sudo apt-get update && sudo apt-get install -y fish expect ruby-dev libyaml-dev
+          sudo apt-get update && sudo apt-get install -y fish expect ruby-dev ruby-bundler libyaml-dev
           /home/linuxbrew/.linuxbrew/bin/brew install just go-task uv deno
 
       - name: Build samecmd

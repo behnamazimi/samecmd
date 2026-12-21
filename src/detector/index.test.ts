@@ -104,15 +104,20 @@ describe("detectProject", () => {
 
   test("go lint resolves based on golangci-lint availability", async () => {
     const exampleDir = resolve(__dirname, "../../examples/go-project");
-    const result = await detectProject(exampleDir);
-
-    const lintCmd = result.commands.find((c) => c.name === "lint");
-    expect(lintCmd).toBeDefined();
-    if (Bun.which("golangci-lint")) {
-      expect(lintCmd!.cmd).toBe("golangci-lint run");
-    } else {
-      expect(lintCmd!.cmd).toBe("go vet ./...");
+    let installed = ["go", "golangci-lint"];
+    const which = spyOn(Bun, "which").mockImplementation((bin) =>
+      installed.includes(bin) ? `/bin/${bin}` : null,
+    );
+    const lint = (r: Awaited<ReturnType<typeof detectProject>>) =>
+      r.commands.find((c) => c.name === "lint")?.cmd;
+    try {
+      expect(lint(await detectProject(exampleDir))).toBe("golangci-lint run");
+      installed = ["go"];
+      const result = await detectProject(exampleDir);
+      expect(lint(result)).toBe("go vet ./...");
       expect(result.warnings.some((w) => w.includes("golangci-lint"))).toBe(true);
+    } finally {
+      which.mockRestore();
     }
   });
 });
