@@ -24,8 +24,9 @@ than re-deriving `resolveProject`'s options inline.
 
 1. `detectProject` (`detector/index.ts`) walks up from cwd via `walkUpToFindProject` until a git boundary or a known indicator file.
 2. `findAllIndicators` collects every stack indicator present in that directory; `sortByPriority` breaks ties — first wins.
-3. One override: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
-4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), `make` checks Makefile targets, everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing make target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition, with the same binary check and `resolveStackOverride` a primary stack gets. Makefile targets are parsed by `parseMakefileTargets` from whichever of `GNUmakefile`/`makefile`/`Makefile` make itself would read (`readMakefile`).
+3. One override, applied before the primary stack is picked: for `node-npm`, `findLockfileAbove` walks further up for a pnpm/yarn/bun lockfile (monorepo workspace root) and upgrades the detected stack if found.
+4. `resolveCommands` (`detector/commands.ts`) builds one command per catalog entry: node stacks check `package.json` scripts and splice in an alias (`resolveNodeCommand`), task runners (`make`, `just`, `task`) check the entries in their own file (`resolveTaskRunnerCommand`), everything else passes the stack's command straight through (`resolveStackOverride` — e.g. Go's `golangci-lint`-missing fallback). A missing target falls through to `findFallbackCommand`, which checks the _other_ stacks detected in the same directory for a definition, with the same binary check and `resolveStackOverride` a primary stack gets. `TASK_RUNNERS` in `stacks.ts` holds each runner's file names (in the tool's own lookup order) and parser; `readTaskFile` reads the one the tool would. Parsing is static, so just's `import`/`mod` and Task's `includes` aren't followed.
+5. A task runner whose binary is missing is skipped with a warning when another stack is present, so a justfile never hides a project's `package.json` commands.
 
 ## Trust model (`samecmd.yml`)
 
@@ -35,10 +36,10 @@ than re-deriving `resolveProject`'s options inline.
 
 ## Custom project scripts (`expose_scripts`)
 
-- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / Makefile target via `getAllPackageJsonScripts`/`makefileTargetMap` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkMakefileTargets` detection uses).
-- Trust is pinned to the script bodies for `package.json` and to the whole Makefile text for Makefiles, so a recipe edit re-prompts.
+- Gated by the `expose_scripts` user config key. When on, `resolveProject` reads _every_ `package.json` script / task file entry via `getAllPackageJsonScripts`/`taskFileTargetMap` (unfiltered — unlike the catalog-filtered `checkPackageJsonScripts`/`checkTaskFileTargets` detection uses).
+- Trust is pinned to the script bodies for `package.json` and to the whole file text for Makefiles, justfiles and Taskfiles, so a recipe edit re-prompts.
 - Catalog/samecmd.yml commands win on name collision — filtered out before the trust check, so a shadowed script never shows as accepted or skipped.
-- Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/`Makefile` path, not samecmd.yml's).
+- Goes through the same `evaluateTrustSource`/`promptTrustAndPersist` gate as samecmd.yml, under its own trust-store entry (keyed by the `package.json`/task file path, not samecmd.yml's).
 
 ## `COMMAND_CATALOG` — single source of truth
 
@@ -71,11 +72,11 @@ interface StackDefinition {
 }
 ```
 
-`makeNodeStack(pm, indicator, priority, extras)` builds the four Node package-manager variants from one template — the one seam in `stacks.ts` with more than one real adapter, which is why it's a function instead of four hand-written literals.
+`makeNodeStack(pm, indicator, priority, extras)` builds the four Node package-manager variants from one template, and `makeTaskRunnerStack` does the same for Make, just and Task.
 
 ## Stack priorities (lower = higher priority)
 
-Make(1) → pnpm(2) → yarn(3) → bun(4) → npm(5) → Rust(6) → Go(7) → uv(8) → PDM(9) → Poetry(10) → Hatch/pyproject(11) → pip/setup.py(12) → plain pyproject(13) → Gradle(14) → Maven(15) → Docker(16)
+Make(1) → just(2) → Task(3) → pnpm(4) → yarn(5) → bun(6) → npm(7) → Rust(8) → Go(9) → uv(10) → PDM(11) → Poetry(12) → Hatch/pyproject(13) → pip/setup.py(14) → plain pyproject(15) → Gradle(16) → Maven(17) → Docker(18)
 
 ## Shell integration notes
 
@@ -115,7 +116,7 @@ Internal commands (`init`, `activate`, `run`, `teardown`) are handled by `runInt
 ```yaml
 enabled: true # kill switch — false deactivates without touching shell config
 list_on_enter: false # print samecmd list on every cd into a project
-expose_scripts: false # also expose package.json/Makefile entries outside COMMAND_CATALOG
+expose_scripts: false # also expose package.json/task file entries outside COMMAND_CATALOG
 ignored_dirs:
   - /Users/me/scratch # matches this dir, or any dir whose project root is this dir
 ```
@@ -165,7 +166,7 @@ bun run src/cli.ts list         # run CLI from source
 
 ## Examples
 
-`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `python-pyproject` is a plain `pyproject.toml` project. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules. `make-go-fallback` shows Make falling back to Go with Go's own checks.
+`examples/` has one directory per stack. All are self-contained with minimal indicator files. Python examples use a `Makefile` wrapper (always available) so commands show without the Python tool installed. `with-config` and `python-hatch-with-config` demonstrate `samecmd.yml` overrides. `node-bun-text-lock` demonstrates detection of Bun's text-format lockfile (`bun.lock`). `make-with-blocked-builtins` shows names that are never registered (and `help`, a guarded builtin). `node-python-polyglot` is a pnpm + uv repo that must not trigger the multiple-lockfiles warning. `path with #hash` is a directory whose path needs quoting in `config.yml`. `python-pyproject` is a plain `pyproject.toml` project. `make-gnumakefile` covers `GNUmakefile`, multi-target lines and double-colon rules. `make-go-fallback` shows Make falling back to Go with Go's own checks. `just-project` and `task-project` cover aliases and private/internal entries; `just-project` also falls back to npm for `dev`.
 
 ## Constraints
 
@@ -173,7 +174,7 @@ bun run src/cli.ts list         # run CLI from source
 - `tsconfig.json` has `noUncheckedIndexedAccess: true` — array index access returns `T | undefined`. Use `arr[i]!` when the index is guaranteed.
 - `DANGEROUS_BUILTINS` (`cd`, `rm`, `ls`, shell reserved words, the builtins samecmd's generated code relies on like `command`/`printf`/`unfunction`, and `samecmd`/`same` themselves) and names starting with `_samecmd` are never registered as command names. Other builtins are allowed behind the guard above.
 - `samecmd run` runs from the project root with `SAMECMD_CWD` set to the caller's directory. A trailing `--dry-run` is samecmd's flag unless an earlier `--` hands it to the tool (`parseRunArgs`).
-- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
+- `samecmd run` passes user args to `sh -c` as positional parameters (`buildInvocation` in `runner/index.ts`), never spliced into the script text. npm and Task commands get `--` before user args. A body that references `$@`/`$1…` places the args itself.
 - `config.yml` and `trust.json` are written atomically (`writeFileAtomic`) and never rewritten after a failed parse — reads treat a broken file as defaults/untrusted and warn; writes throw `ConfigFileError`.
 - Project root is rejected if it resolves to `$HOME` or `/` to prevent overly broad activation.
 - `Bun.file().exists()` returns `false` for directories — use `.git/HEAD` (a real file) as the git boundary marker, not `.git/`.

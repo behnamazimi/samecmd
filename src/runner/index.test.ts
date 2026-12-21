@@ -133,6 +133,10 @@ describe("buildInvocation", () => {
     expect(buildInvocation(catalog("npm test"), []).script).toBe("npm test");
   });
 
+  test("Task gets `--` before user args so they arrive as CLI_ARGS", () => {
+    expect(buildInvocation(catalog("task test"), ["--watch"]).args).toEqual(["--", "--watch"]);
+  });
+
   test("other package managers and samecmd.yml commands get args unchanged", () => {
     expect(buildInvocation(catalog("pnpm test"), ["--watch"]).args).toEqual(["--watch"]);
     expect(buildInvocation({ cmd: "npm run x", origin: "config" }, ["--watch"]).args).toEqual([

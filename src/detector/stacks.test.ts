@@ -1,10 +1,12 @@
 import { describe, test, expect, afterEach } from "bun:test";
 import {
   checkPackageJsonScripts,
-  checkMakefileTargets,
+  checkTaskFileTargets,
   getAllPackageJsonScripts,
-  makefileTargetMap,
-  readMakefile,
+  parseJustfileRecipes,
+  parseTaskfileTasks,
+  taskFileTargetMap,
+  readTaskFile,
   nodeLockfileCandidates,
   COMMAND_SCRIPT_ALIASES,
   STACK_DEFINITIONS,
@@ -162,7 +164,7 @@ describe("checkPackageJsonScripts", () => {
   });
 });
 
-describe("checkMakefileTargets", () => {
+describe("checkTaskFileTargets", () => {
   let dir: string;
 
   afterEach(async () => {
@@ -172,20 +174,20 @@ describe("checkMakefileTargets", () => {
   test("detects target that exists at line start", async () => {
     dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
     await Bun.write(join(dir, "Makefile"), "test:\n\techo test\n");
-    const result = await checkMakefileTargets(dir, ["test"]);
+    const result = await checkTaskFileTargets("make", dir, ["test"]);
     expect(result.has("test")).toBe(true);
   });
 
   test("does not match target name that is a suffix of another target", async () => {
     dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
     await Bun.write(join(dir, "Makefile"), "integration-test:\n\techo integration\n");
-    const result = await checkMakefileTargets(dir, ["test"]);
+    const result = await checkTaskFileTargets("make", dir, ["test"]);
     expect(result.has("test")).toBe(false);
   });
 
   test("returns empty set when Makefile does not exist", async () => {
     dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
-    const result = await checkMakefileTargets(dir, ["test", "build"]);
+    const result = await checkTaskFileTargets("make", dir, ["test", "build"]);
     expect(result.size).toBe(0);
   });
 });
@@ -210,9 +212,11 @@ describe("getAllPackageJsonScripts", () => {
   });
 });
 
-describe("makefileTargetMap", () => {
+describe("taskFileTargetMap", () => {
   test("returns all targets, not just catalog matches", () => {
-    expect(makefileTargetMap("build:\n\techo build\n\ndeploy-staging:\n\techo deploy\n")).toEqual({
+    expect(
+      taskFileTargetMap("make", "build:\n\techo build\n\ndeploy-staging:\n\techo deploy\n"),
+    ).toEqual({
       build: "make build",
       "deploy-staging": "make deploy-staging",
     });
@@ -221,19 +225,17 @@ describe("makefileTargetMap", () => {
   test("excludes pattern rules, .PHONY, and := / ::= assignments", () => {
     const text =
       ".PHONY: build\nCFLAGS := -Wall\nVERSION ::= 1\nPORT:=80\n%.o: %.c\n\tcc -c $<\nbuild:\n\techo build\n";
-    expect(Object.keys(makefileTargetMap(text))).toEqual(["build"]);
+    expect(Object.keys(taskFileTargetMap("make", text))).toEqual(["build"]);
   });
 
   test("splits multi-target lines and accepts double-colon rules", () => {
-    expect(Object.keys(makefileTargetMap("build test: deps\n\techo\nlint::\n\techo\n"))).toEqual([
-      "build",
-      "test",
-      "lint",
-    ]);
+    expect(
+      Object.keys(taskFileTargetMap("make", "build test: deps\n\techo\nlint::\n\techo\n")),
+    ).toEqual(["build", "test", "lint"]);
   });
 });
 
-describe("readMakefile", () => {
+describe("readTaskFile", () => {
   let dir: string;
 
   afterEach(async () => {
@@ -242,6 +244,79 @@ describe("readMakefile", () => {
 
   test("returns null when there is no Makefile", async () => {
     dir = await mkdtemp(join(tmpdir(), "samecmd-test-"));
-    expect(await readMakefile(dir)).toBeNull();
+    expect(await readTaskFile("make", dir)).toBeNull();
+  });
+});
+
+describe("parseJustfileRecipes", () => {
+  test("finds recipes, quiet recipes, parameters and aliases", () => {
+    const text = [
+      "alias fmt := format",
+      "build:",
+      "  echo",
+      "@format: build",
+      "deploy env='a:b' *rest:",
+      'serve addr="0.0.0.0:80": build',
+      "[no-cd]",
+      "lint:",
+    ].join("\n");
+    expect(parseJustfileRecipes(text)).toEqual([
+      "fmt",
+      "build",
+      "format",
+      "deploy",
+      "serve",
+      "lint",
+    ]);
+  });
+
+  test("skips assignments, settings, imports, comments, bodies and private recipes", () => {
+    const text = [
+      'image := "a:b"',
+      'export TOKEN := "x"',
+      'set shell := ["sh", "-c"]',
+      "import 'foo:bar'",
+      "# note: comment",
+      "_helper:",
+      "  indented: line",
+      "[private]",
+      "seed:",
+      "[no-cd, private]",
+      "clean:",
+    ].join("\n");
+    expect(parseJustfileRecipes(text)).toEqual([]);
+  });
+
+  test("handles CRLF files", () => {
+    expect(parseJustfileRecipes("[private]\r\nseed:\r\n  x\r\ntest a:\r\n  x\r\n")).toEqual([
+      "test",
+    ]);
+  });
+});
+
+describe("parseTaskfileTasks", () => {
+  test("finds every task shape and aliases; skips internal and wildcard tasks", () => {
+    const text = `
+version: "3"
+tasks:
+  build: go build
+  test:
+    aliases: [t]
+    cmds: [go test]
+  lint:
+    - golangci-lint run
+  empty:
+  "db:migrate": echo
+  seed:
+    internal: true
+  "start:*": echo
+`;
+    expect(parseTaskfileTasks(text)).toEqual(["build", "test", "t", "lint", "empty", "db:migrate"]);
+  });
+
+  test("returns nothing for broken or task-less files", () => {
+    for (const text of ["", "version: 3", "tasks: [a]", "tasks: {a: [", "- a"]) {
+      expect(parseTaskfileTasks(text)).toEqual([]);
+    }
   });
 });

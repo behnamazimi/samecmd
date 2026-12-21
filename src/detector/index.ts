@@ -1,4 +1,4 @@
-import { STACK_DEFINITIONS, sortByPriority } from "./stacks";
+import { STACK_DEFINITIONS, isTaskRunner, sortByPriority } from "./stacks";
 import { out, formatWarning } from "../cli-ui";
 import { walkUpToFindProject, findAllIndicators, findLockfileAbove } from "./walk";
 import { resolveCommands } from "./commands";
@@ -52,21 +52,39 @@ export async function detectProject(startDir?: string): Promise<DetectionResult>
     }
   }
 
-  const sortedIndicators = sortByPriority(indicators);
+  // A workspace package has only package.json; the lockfile above names its real package
+  // manager. Applied before picking a primary so task-runner fallbacks use it too.
+  const nodeIndicators = indicators.filter((i) => i.stack.startsWith("node-"));
+  const workspaceStack =
+    nodeIndicators.length === 1 && nodeIndicators[0]!.stack === "node-npm"
+      ? await findLockfileAbove(projectRoot)
+      : null;
+  const sortedIndicators = sortByPriority(
+    indicators.map((i) =>
+      workspaceStack && i.stack === "node-npm" ? { ...i, stack: workspaceStack } : i,
+    ),
+  );
+
+  // A task file is a layer over the project's own tooling, so a missing `just` or `task`
+  // shouldn't hide the commands the stack underneath still provides.
+  while (sortedIndicators.length > 1) {
+    const { indicator, stack } = sortedIndicators[0]!;
+    const { verifyBinary } = STACK_DEFINITIONS[stack];
+    if (!isTaskRunner(stack) || !verifyBinary || Bun.which(verifyBinary)) break;
+    sortedIndicators.shift();
+    warnings.push(
+      formatWarning(
+        `${indicator} found but '${verifyBinary}' is not installed.`,
+        `Using ${STACK_DEFINITIONS[sortedIndicators[0]!.stack].name} instead.`,
+      ),
+    );
+  }
 
   const primaryIndicator = sortedIndicators[0];
   if (!primaryIndicator) return emptyResult({ projectRoot, warnings, allIndicators: indicators });
 
-  let stack = primaryIndicator.stack;
-  let stackDef = STACK_DEFINITIONS[stack];
-
-  if (stack === "node-npm") {
-    const upgraded = await findLockfileAbove(projectRoot);
-    if (upgraded) {
-      stack = upgraded;
-      stackDef = STACK_DEFINITIONS[stack];
-    }
-  }
+  const stack = primaryIndicator.stack;
+  const stackDef = STACK_DEFINITIONS[stack];
 
   if (stackDef.verifyBinary && !Bun.which(stackDef.verifyBinary)) {
     warnings.push(

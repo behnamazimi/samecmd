@@ -43,10 +43,10 @@ export function buildInvocation(
   userArgs: string[],
 ): { script: string; args: string[]; display: string } {
   const cmd = command.cmd.trimEnd();
-  // npm treats `--flags` after the script name as its own config unless they follow `--`.
+  // npm and Task treat `--flags` after the script name as their own unless they follow `--`.
   const needsSeparator =
     command.origin !== "config" &&
-    /^npm\s/.test(cmd) &&
+    /^(npm|task)\s/.test(cmd) &&
     userArgs.length > 0 &&
     userArgs[0] !== "--";
   const args = needsSeparator ? ["--", ...userArgs] : userArgs;

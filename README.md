@@ -16,7 +16,7 @@ cd ~/projects/pipeline  && test    # → make test   (the Makefile wins over uv)
 test --dry-run                     # prints `make test` and doesn't run it
 ```
 
-16 stacks: Node (pnpm, yarn, bun, npm), Make, Rust, Go, Python (uv, PDM, Poetry, Hatch, pip), Gradle, Maven and Docker Compose. Works in zsh and bash. Installs as a single binary, with no runtime to install.
+18 stacks: Node (pnpm, yarn, bun, npm), Make, just, Task, Rust, Go, Python (uv, PDM, Poetry, Hatch, pip), Gradle, Maven and Docker Compose. Works in zsh and bash. Installs as a single binary, with no runtime to install.
 
 ![samecmd demo](demo.gif)
 
@@ -33,7 +33,7 @@ Open a new terminal, `cd` into any project, and run `samecmd list` to see your c
 
 - **Aliases** are global. `alias dev='pnpm dev'` is wrong as soon as you `cd` into a Rust repo. samecmd's commands change with the directory.
 - **direnv** loads a different setup for each directory, but you write and maintain an `.envrc` in every repo. samecmd needs nothing new in the repo.
-- **just, Task and make** need someone to write a file for each repo, and every repo picks its own names. samecmd gives every repo the same names, including repos you don't own. If a repo has a Makefile, samecmd runs its targets. justfiles and Taskfiles aren't detected yet; point a [`samecmd.yml`](#custom-commands) at them.
+- **just, Task and make** need someone to write a file for each repo, and every repo picks its own names. samecmd gives every repo the same names, including repos you don't own. If a repo has a Makefile, justfile or Taskfile, samecmd runs what's in it.
 
 ## Safe by default
 
@@ -111,6 +111,7 @@ Arguments after a command pass straight through to the underlying tool:
 ```bash
 dev --host 0.0.0.0 --port 3000    # → pnpm run dev --host 0.0.0.0 --port 3000
 test --watch                       # → pnpm test --watch  (npm gets `npm test -- --watch`)
+test -v                            # → task test -- -v  (your Taskfile reads it as {{.CLI_ARGS}})
 build --no-cache                   # in a Docker Compose project: docker compose build --no-cache
 ```
 
@@ -130,6 +131,8 @@ Commands always run from the project root, even when you call them from a subfol
 | Stack            | Detected by                                      |
 | ---------------- | ------------------------------------------------ |
 | Make             | `Makefile`, `makefile`, or `GNUmakefile`         |
+| just             | `justfile`, `Justfile`, or `.justfile`           |
+| Task             | `Taskfile.yml` (or any name Task itself accepts) |
 | Node/pnpm        | `pnpm-lock.yaml`                                 |
 | Node/yarn        | `yarn.lock`                                      |
 | Node/bun         | `bun.lockb` or `bun.lock`                        |
@@ -146,7 +149,9 @@ Commands always run from the project root, even when you call them from a subfol
 | Maven            | `pom.xml`                                        |
 | Docker           | `docker-compose.yml` / `compose.yaml`            |
 
-If a directory matches more than one stack, the one higher in this table wins, so a Makefile always comes first. In a Python project with a Makefile, `test` runs `make test`. If the Makefile has no `test` target, samecmd uses the other stack instead (`uv run pytest`) and tells you it did.
+If a directory matches more than one stack, the one higher in this table wins, so a Makefile always comes first. In a Python project with a Makefile, `test` runs `make test`. If the Makefile has no `test` target, samecmd uses the other stack instead (`uv run pytest`) and `samecmd why` tells you it did. justfiles and Taskfiles work the same way. If `make`, `just` or `task` isn't installed, samecmd skips that file and uses the next stack.
+
+Recipes and tasks pulled in from other files (`import` and `mod` in a justfile, `includes` in a Taskfile) aren't detected.
 
 ### Canonical commands
 
@@ -170,7 +175,7 @@ Every stack maps onto the same short names, where they make sense for that ecosy
 | `seed`      | Seed the database                  |
 | `docs`      | Serve or build documentation       |
 
-Node and Make projects also get `storybook`, `storybook-build`, `analyze` and `depcheck` when those scripts or targets exist. samecmd also recognizes common variants of these names, so `graphql:codegen`, `test:e2e`, `type-check`, `db:migrate` and similar scripts resolve to the right command.
+Node, Make, just and Task projects also get `storybook`, `storybook-build`, `analyze` and `depcheck` when those scripts or targets exist. In Node projects, samecmd also recognizes common variants of these names, so `graphql:codegen`, `test:e2e`, `type-check`, `db:migrate` and similar scripts resolve to the right command.
 
 ## Custom commands
 
@@ -197,13 +202,13 @@ Anything here overrides the common command of the same name; new names are added
 >
 > At the prompt, answer **never** to refuse that repo's commands without being asked again; `samecmd trust` undoes it. Editing the file (e.g. after a `git pull`) re-triggers the prompt. Records live in `~/.config/samecmd/trust.json`; common commands like `npm test` or `cargo build` are never gated.
 
-If you'd rather have samecmd expose _every_ `package.json` script or Makefile target — not just the canonical set — turn on `expose_scripts`:
+If you'd rather have samecmd expose _every_ `package.json` script, Makefile target, just recipe or Task task — not just the canonical set — turn on `expose_scripts`:
 
 ```bash
 samecmd config expose_scripts true
 ```
 
-These scripts and targets need the same approval as `samecmd.yml` commands before they run. For a Makefile, editing any recipe asks again.
+These scripts and targets need the same approval as `samecmd.yml` commands before they run. For a Makefile, justfile or Taskfile, any edit to the file asks again.
 
 ## Settings
 
