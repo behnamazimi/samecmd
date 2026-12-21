@@ -138,7 +138,7 @@ describe("fishActivateScript", () => {
     const script = fishActivateScript(["dev", "test", "a/b", "and", "test:e2e"]);
     expect(script).toContain("set -g _SAMECMD_ACTIVE dev test:e2e");
     expect(script).toContain("set -g _SAMECMD_ABBRS test a/b");
-    expect(script).toContain("abbr -a -g -- test 'samecmd run test --'");
+    expect(script).toContain("abbr -a -g --function _samecmd_expand -- test");
     expect(script).not.toContain("function test;");
     expect(script).not.toMatch(/\band\b/);
   });

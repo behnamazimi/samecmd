@@ -95,6 +95,15 @@ function _samecmd_activate
     command samecmd activate fish | source
 end
 
+# Expands a typed \`test\` to \`samecmd run test --\`, but leaves it alone in a line that holds
+# shell code (\`if test -f x\`, a function body), where the builtin is what's meant.
+function _samecmd_expand
+    set -l typed (commandline -b | string collect)
+    string match -qr '(^|[;&|\\n])\\s*(and|begin|else|for|function|if|not|or|switch|while)\\b' -- $typed
+    and return 1
+    echo "samecmd run $argv[1] --"
+end
+
 function _samecmd_hook --on-variable PWD
     # A cd inside (…) runs in this same shell, but only for that substitution.
     status is-command-substitution; and return

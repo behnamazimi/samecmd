@@ -37,7 +37,7 @@ Open a new terminal, `cd` into any project, and run `samecmd list` to see your c
 
 ## Safe by default
 
-- **Shell builtins stay intact.** `test` and `help` are shell builtins. samecmd's `test` runs your test suite only when you type it at the prompt. `test -f file` in scripts, functions and rc files still calls the real builtin. In fish, `test` expands to `samecmd run test` as you type it, so scripts never see it. samecmd never takes over `cd`, `ls`, `rm` or shell keywords.
+- **Shell builtins stay intact.** `test` and `help` are shell builtins. samecmd's `test` runs your test suite only when you type it at the prompt. `test -f file` in scripts, functions and rc files still calls the real builtin. In fish, `test` expands to `samecmd run test` as you type it, except inside shell code such as `if test -f file`, so scripts never see it. samecmd never takes over `cd`, `ls`, `rm` or shell keywords.
 - **Project-defined commands need your approval.** Commands from a repo's `samecmd.yml`, or from extra scripts you choose to expose, don't run until you approve them, and samecmd asks again when the file changes. See [Custom commands](#custom-commands).
 - **You can always check before running.** `--dry-run` prints the exact command. `samecmd why` shows which files were found and how each command was resolved.
 
@@ -64,10 +64,10 @@ Installs the prebuilt binary for your platform from the [latest release](https:/
 
 ```bash
 brew tap behnamazimi/samecmd https://github.com/behnamazimi/samecmd
-brew install samecmd
+brew install behnamazimi/samecmd/samecmd
 ```
 
-Upgrade with `brew upgrade samecmd` instead of `samecmd upgrade`.
+Use the full name: Homebrew refuses short names from taps you haven't trusted. Upgrade with `brew upgrade samecmd` instead of `samecmd upgrade`.
 
 ### From source
 

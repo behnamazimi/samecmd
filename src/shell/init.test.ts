@@ -58,3 +58,38 @@ for (const shell of ["zsh", "bash", "fish"] as const) {
     });
   });
 }
+
+test.skipIf(!Bun.which("fish"))(
+  "fish expands a typed `test`, but not inside typed shell code",
+  async () => {
+    const lines = [
+      "test",
+      "cd x; test",
+      "cd x && test",
+      "if test",
+      "cd x; and test",
+      "function f; test",
+      "while true\ntest",
+    ];
+    // A stand-in `commandline` plays the text typed so far.
+    const script = [
+      generateInitScript("fish"),
+      "function commandline; echo $typed; end",
+      ...lines.map((l) => `set typed "${l}"; _samecmd_expand test; or echo builtin`),
+    ].join("\n");
+    const proc = Bun.spawn(["fish", "--no-config", "-c", script], {
+      env: { ...Bun.env, PATH: `${dir}:${Bun.env["PATH"]}` },
+      stdout: "pipe",
+    });
+    const run = "samecmd run test --";
+    expect((await new Response(proc.stdout).text()).trim().split("\n")).toEqual([
+      run,
+      run,
+      run,
+      "builtin",
+      "builtin",
+      "builtin",
+      "builtin",
+    ]);
+  },
+);

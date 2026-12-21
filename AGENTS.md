@@ -87,7 +87,7 @@ Make(1) → just(2) → Task(3) → Rails(4) → Laravel(5) → pnpm(6) → yarn
 
 ## Shell integration notes
 
-- **fish**: hooks `--on-variable PWD`; `activate fish` prints fish syntax (`fishActivateScript`) and is piped to `source`. Fish can't define some builtins as functions (`test`), and function names can't contain `/`, so those become abbreviations (`FISH_BUILTINS`), which expand only when typed. The rc line is guarded by `status is-interactive`, because fish reads `config.fish` for scripts too.
+- **fish**: hooks `--on-variable PWD`; `activate fish` prints fish syntax (`fishActivateScript`) and is piped to `source`. Fish can't define some builtins as functions (`test`), and function names can't contain `/`, so those become abbreviations (`FISH_BUILTINS`), which expand only when typed, and not in a line holding shell code (`_samecmd_expand`). The rc line is guarded by `status is-interactive`, because fish reads `config.fish` for scripts too.
 - **zsh**: uses `chpwd` hook — fires only on directory change. Correct by design.
 - **bash**: uses `PROMPT_COMMAND` — fires on every prompt. Guarded with `$_SAMECMD_LAST_DIR` to skip if `$PWD` unchanged.
 - `activate` outputs shell code that is `eval`'d. It unregisters previous functions before registering new ones via `$_SAMECMD_ACTIVE`.

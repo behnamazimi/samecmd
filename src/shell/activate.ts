@@ -107,7 +107,7 @@ set -g _SAMECMD_ABBRS`;
 /**
  * Commands become functions, except names a fish function can't safely have: builtins, and
  * names with a `/`. Those become abbreviations, which expand to `samecmd run` only when
- * typed at the prompt — the same rule zsh and bash apply to `test`.
+ * typed at the prompt (`_samecmd_expand` in init.ts decides).
  */
 export function fishActivateScript(names: string[], listOnEnter = false): string {
   const usable = names.filter((n) => !FISH_KEYWORDS.has(n));
@@ -120,7 +120,11 @@ export function fishActivateScript(names: string[], listOnEnter = false): string
     `set -g _SAMECMD_ACTIVE ${functions.join(" ")}`,
     `set -g _SAMECMD_ABBRS ${abbrs.join(" ")}`,
     ...functions.map((n) => `function ${n}; command samecmd run ${n} -- $argv; end`),
-    ...abbrs.map((n) => `abbr -a -g -- ${n} 'samecmd run ${n} --'`),
+    // `--function` needs fish 3.6; older versions get the plain expansion.
+    ...abbrs.map(
+      (n) =>
+        `abbr -a -g --function _samecmd_expand -- ${n} 2>/dev/null; or abbr -a -g -- ${n} 'samecmd run ${n} --'`,
+    ),
   ];
   if (listOnEnter) {
     lines.push(

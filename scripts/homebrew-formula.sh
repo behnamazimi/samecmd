@@ -29,7 +29,6 @@ cat <<FORMULA
 class Samecmd < Formula
   desc "Same short commands (dev, test, build) in every project, whatever the stack"
   homepage "https://github.com/behnamazimi/samecmd"
-  version "${VERSION}"
   license "MIT"
 
   on_macos do
